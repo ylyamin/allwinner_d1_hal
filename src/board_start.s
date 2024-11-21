@@ -194,4 +194,4 @@ Reset_Handler:
    	csrw mtvec, t0
 
 	//fill0_fp64		/* set all floating registers to zero */
-	call main
+	call board_start
