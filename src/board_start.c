@@ -28,7 +28,7 @@ void init_bss(int start, int end)
     }
 }
 
-void main(void)
+void board_start(void)
 {
 	init_bss(__bss_start__ , __bss_end__);
 	init_bss(__bss2_start__ , __bss2_end__);
