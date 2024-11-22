@@ -4,8 +4,13 @@
 #include <gr.h>
 #include <de.h>
 #include <tcon_lcd.h>
-#include <icn9707_480x1280.h>
 #include <ccu.h>
+
+extern timing_t LCD_get_param(void);
+extern void LCD_gpio_init(void);
+extern void LCD_bl_open(void);
+extern void LCD_bl_close(void);
+extern void LCD_panel_init(void);
 
 uint8_t fb1[1280 * 480 * 4];  //= dma_memalign(128, size);
 uint8_t fb2[1280 * 480 * 4]; // = dma_memalign(128, size);
