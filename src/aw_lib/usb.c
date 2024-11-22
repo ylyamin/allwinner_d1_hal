@@ -1,36 +1,16 @@
 #include <platform.h>
+#include <usb.h>
 #include <tusb.h>
 #include <tusb_config.h>
 #include "portable/ehci/ehci_api.h"
 #include <log.h>
 #include <irq.h>
-#include <axp228.h>
 
 #define EHCI0_BASE (0x04101000)
 #define EHCI1_BASE (0x04200000)
 #define OHCI_BASE  (0x04200000+0x400)
 
-static void usb_hw_init(void);
-
-void usb_task_init(void)
-{
-	LOG_D("usb_task_init");
-	usb_hw_init();
-	tuh_init(0);
-	axp_USB_control(TWI0,1);
-}
-
-void usb_task_exec(void)
-{
-	tuh_task();
-}
-
-void usb_int_handler(void)
-{
-	tuh_int_handler(0);
-}
-
-static void usb_hw_init(void)
+void usb_hw_init(void)
 {
 	volatile uint32_t *usb_ctrl = (uint32_t * ) (EHCI1_BASE + 0x800);
 	volatile uint32_t *phy_ctrl = (uint32_t * ) (EHCI1_BASE + 0x810);
@@ -67,7 +47,11 @@ static void usb_hw_init(void)
 	irq_assign(USB1_OHCI_IRQn, (void *) usb_int_handler);
 
 #endif
+}
 
+void usb_int_handler(void)
+{
+	tuh_int_handler(0);
 }
 
 #ifdef TUP_USBIP_EHCI
@@ -97,4 +81,3 @@ void hcd_int_disable(uint8_t rhport)
 	irq_disable(USB1_OHCI_IRQn);
 #endif
 }
-
