@@ -48,12 +48,12 @@ void main(void)
             display_task_exec();	
         #endif
 
-        #ifdef CONFIG_USE_CONSOLE
-            //console_task_exec();
-        #endif
-
         #ifdef CONFIG_USE_DOOM
             doom_task_exec();
+        #endif
+
+        #ifdef CONFIG_USE_CONSOLE
+            //console_task_exec();
         #endif
 
     }
