@@ -49,7 +49,6 @@ struct gpio_t lcd_gpio[] = {
 		.mode = GPIO_MODE_FNC4,
 		.pupd = GPIO_PUPD_OFF,
 		.drv =  GPIO_DRV_3, 
-		.state = GPIO_RESET,
 	},
 };
 
@@ -131,12 +130,12 @@ void LCD_panel_init(void)
 	
     uint32_t i;
     LOG_D("LCD_panel_init icn9707");
+	
+	dsi_init();
 
     /*all off*/
     axp_LCD_control(TWI0,0);
     delay_ms(100);
-
-	dsi_init();
 
     /*start*/
     panel_rst_1;
@@ -151,9 +150,10 @@ void LCD_panel_init(void)
 
     /*init sequence*/
 	panel_init();
-	dsi_start();
 
 	/* T6 */
-	delay_ms(120);
+	//delay_ms(120);
+	
+	dsi_start();
     LOG_D("LCD_panel_init finish");
 }

@@ -132,13 +132,14 @@ void display_task_init(void)
 
 	//2
 	tcon_lcd_init(timing);
-
-	//3
-	LCD_panel_init();
 	
 	//4
 	tcon_lcd_enable();
 	
+	//3
+	LCD_panel_init();
+	
+
 	//5
 	de_init();	
 	g2d_init();
@@ -152,8 +153,8 @@ void display_task_init(void)
 	g2d_rot_config.rot_angle = CW_270;
     g2d_rot_config.fmt = LAY_FBFMT_ARGB_8888;
 
-	g2d_rot(g2d_rot_config); //rotate framebuffer - after rotation vertical lines gone ?
-	while(g2d_rot_finish());
+/* 	g2d_rot(g2d_rot_config); //rotate framebuffer - after rotation vertical lines gone ?
+	while(g2d_rot_finish()); */
 
     g2d_rot_doom_config.src_fb = doom_framebuffer;
     g2d_rot_doom_config.dst_fb = framebuffer2;
@@ -173,12 +174,12 @@ void display_task_init(void)
 	g2d_rot_config_gui.rot_angle = CW_270;
     g2d_rot_config_gui.fmt = LAY_FBFMT_ARGB_8888;
 
-   	g2d_rot(g2d_rot_config_gui); //rotate framebuffer - after rotation vertical lines gone ?
-	while(g2d_rot_finish());
+/*    	g2d_rot(g2d_rot_config_gui); //rotate framebuffer - after rotation vertical lines gone ?
+	while(g2d_rot_finish()); */
 
 	de_layer_set(framebuffer1, framebuffer2, framebuffer3);
 
-	//tcon_dump_regs();
+	tcon_dump_regs();
 }
 
 uint32_t line_x = 0;

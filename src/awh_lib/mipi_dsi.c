@@ -57,8 +57,8 @@ extern void * memcpy( void *dst0, const void* src0, size_t len0);
 #define BITS_PER_LONG 64
 
 #define GENMASK(h, l) \
-	(((~0UL) << (l)) & (~0UL >> (BITS_PER_LONG - 1 - (h))))
-
+	(((~0UL) - (1UL << (l)) + 1) & \
+	 (~0UL >> (BITS_PER_LONG - 1 - (h))))
 /////
 
 #define RISCV_FENCE(p, s) \
@@ -76,13 +76,13 @@ extern void * memcpy( void *dst0, const void* src0, size_t len0);
 #define __iormb() rmb()
 #define __iowmb() wmb()
 
-static inline void writel(uint32_t val, volatile void *addr)
+void writel(uint32_t val, void *addr)
 {
     __iowmb();
     __arch_putl(val, addr);
 }
 
-static inline uint32_t readl(const volatile void *addr)
+uint32_t readl(void *addr)
 {
     uint32_t val;
 
@@ -364,12 +364,10 @@ static void dphy_enable(void)
 		   DPHY_TX_TIME4_HS_TX_ANA0(3) |
 		   DPHY_TX_TIME4_HS_TX_ANA1(3));
 
-	dphy_write(DPHY_GCTL_REG,
-		   DPHY_GCTL_LANE_NUM(PANEL_LANES) |
-		   DPHY_GCTL_EN);
+
 #endif
 
-#if 0
+#if 1
 ///A100
 	unsigned long mipi_symbol_rate = PANEL_CLOCK;
 	unsigned int div, n;
@@ -440,7 +438,7 @@ static void dphy_enable(void)
 		     SUN50I_COMBO_PHY_REG2_HS_STOP_DLY(20));
 	delay_us(1);
 #endif
-#if 1
+#if 0
 ///A31
  	dphy_write(DPHY_ANA0_REG,
 		   DPHY_ANA0_REG_PWS |
@@ -502,6 +500,9 @@ static void dphy_enable(void)
 			 DPHY_ANA2_EN_P2S_CPU_MASK,
 			 DPHY_ANA2_EN_P2S_CPU(lanes_mask));
 
+	dphy_write(DPHY_GCTL_REG,
+		   DPHY_GCTL_LANE_NUM(PANEL_LANES) |
+		   DPHY_GCTL_EN);
 #endif
 
 }
@@ -1340,8 +1341,8 @@ void dsi_init(void)
 	dsi_write(SUN6I_DSI_BASIC_CTL1_REG,
 		  SUN6I_DSI_BASIC_CTL1_VIDEO_ST_DELAY(delay) |
 		  SUN6I_DSI_BASIC_CTL1_VIDEO_FILL |
-		  SUN6I_DSI_BASIC_CTL1_VIDEO_PRECISION); /* |
-		  SUN6I_DSI_BASIC_CTL1_VIDEO_MODE); */
+		  SUN6I_DSI_BASIC_CTL1_VIDEO_PRECISION |
+		  SUN6I_DSI_BASIC_CTL1_VIDEO_MODE);
 
         sun6i_dsi_setup_burst();
         sun6i_dsi_setup_inst_loop();
