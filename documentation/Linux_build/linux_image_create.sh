@@ -27,8 +27,9 @@ sudo mkfs.ext4 "${LOOPDEV}p2"
 sudo mkswap    "${LOOPDEV}p3"
 
 #bootloader
-sudo dd if=licheerv-bootsw-linux-kernel/sun20i_d1_spl/nboot/boot0_sdcard_sun20iw1p1.bin "of=${LOOPDEV}" bs=8192 seek=16
-sudo dd if=u-boot.toc1 "of=${LOOPDEV}" bs=512 seek=32800
+#sudo dd if=sun20i_d1_spl/nboot/boot0_sdcard_sun20iw1p1.bin "of=${LOOPDEV}" bs=8192 seek=16
+#sudo dd if=u-boot.toc1 "of=${LOOPDEV}" bs=512 seek=32800
+sudo dd if=u-boot/u-boot-sunxi-with-spl.bin "of=${LOOPDEV}" bs=1024 seek=128
 
 sudo mkdir -p /mnt/sdcard_boot
 sudo mkdir -p /mnt/sdcard_rootfs
@@ -36,12 +37,15 @@ sudo mkdir -p /mnt/sdcard_rootfs
 ### boot partition
 sudo mount "${LOOPDEV}p1" /mnt/sdcard_boot
 sudo cp linux-build/arch/riscv/boot/Image.gz /mnt/sdcard_boot
-sudo cp licheerv-bootsw-linux-kernel/boot.scr /mnt/sdcard_boot
+sudo cp boot.scr /mnt/sdcard_boot
+sudo cp linux-build/arch/riscv/boot/dts/allwinner/sun20i-d1-lichee-rv.dtb /mnt/sdcard_boot/board.dtb
+sudo cp linux-build/.config /mnt/sdcard_boot/linux.config
 ls -all -h /mnt/sdcard_boot
 
 ### rootfs partition
 sudo mount "${LOOPDEV}p2" /mnt/sdcard_rootfs
 sudo tar xfJ licheerv-debian-rootfs_2022-03-11.tar.xz -C /mnt/sdcard_rootfs
+
 ls -all -h /mnt/sdcard_rootfs
 
 sudo umount /mnt/sdcard_boot
