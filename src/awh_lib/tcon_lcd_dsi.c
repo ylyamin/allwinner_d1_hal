@@ -7,199 +7,243 @@
 #include "irq.h"
 #include "de.h"
 #include "tcon_lcd.h"
+#include "mipi_dsi.h"
 
-void tcon_find_clock(uint32_t tgt_freq)
-{
+/*
+ * TCON LCD0 in "8080 CPU + trigger" mode, feeding the MIPI DSI host.
+ * Port of sun4i_tcon0_mode_set_cpu() (drivers/gpu/drm/sun4i/sun4i_tcon.c).
+ */
+#define DSI_TCON_DIV		4			// SUN6I_DSI_TCON_DIV
 
-	uint32_t osc = ccu_clk_hosc_get();
-	uint32_t best_n = 12;
-	uint32_t best_m = 1;
-	uint32_t best_d = 6;
-	uint32_t best_err = 0xffffffff;
+#define TCON_TOP_BASE		0x05460000UL
+#define TCON_TOP_PORT_SEL	(*(volatile uint32_t *)(TCON_TOP_BASE + 0x1C))
+#define TCON_TOP_GATE_SRC	(*(volatile uint32_t *)(TCON_TOP_BASE + 0x20))
+#define TCON_TOP_DSI_GATE	BV(16)
 
-//	uint32_t d = 1;
-	LOG_D("tcon: looking up pll parameters for %dHz\n", tgt_freq);
-	// TODO: why 2x ?
-	tgt_freq *= 2;
+#define TCON_ECC_FIFO		(*(volatile uint32_t *)(TCON_LCD0_BASE + 0xF8))
+#define TCON_ECC_FIFO_EN	BV(3)
 
-	for (uint32_t n = 12; n < 100; n ++) {
-		for (uint32_t m = 1; m < 3; m++) {
-	/* 		for (uint32_t d = 6; d < 128; d ++) */{ 
-				uint32_t freq = osc * n / m;
-				//uint32_t freq = osc * n / m / d;
-				
-				uint32_t err = ABS(freq - tgt_freq);
-				if (err < best_err) {
-					best_n = n;
-					best_m = m;
-					//best_d = d;
-					best_err = err;
-
-					if (err == 0) {
-						goto end;			
-					}
-				}
-			}
-		}
-	}
-end:
-	
-	LOG_D("tcon: best: n=%d m=%d err=%d\n", best_n, best_m, best_err);
-
-	ccu_video0_pll_set(27, 2); //dsi
-	//ccu_video0_pll_set(best_n, best_m);
-	ccu_tcon_set_video0x4_div(1);
-	ccu_tcon_lcd_enable();
-}
+// LCD_GINT0_REG
+#define GINT0_VB_EN(pipe)		BV(31 - (pipe))
+#define GINT0_TRI_FINISH_EN		BV(27)
+#define GINT0_VB_INT(pipe)		BV(15 - (pipe))
+#define GINT0_TRI_FINISH_INT	BV(11)
+#define GINT0_INT_MASK	(GINT0_VB_INT(0) | GINT0_VB_INT(1) | GINT0_TRI_FINISH_INT)
 
 static void tcon_int_handler(void *arg)
 {
 	(void)arg;
-	//LOG_D("tcon int handler\n");
 
 	uint32_t gint0 = TCON_LCD0->LCD_GINT0_REG;
 
-	if (gint0 & BV(15)) { //LCD_VB_INT_FLAG
-		TCON_LCD0->LCD_GINT0_REG = BV(15);
+	if (gint0 & GINT0_INT_MASK) {
+		// flags are cleared by writing 0, enable bits must be kept
+		TCON_LCD0->LCD_GINT0_REG = gint0 & ~GINT0_INT_MASK;
 
 		de_int_vblank();
 	}
+}
 
-	if (gint0 & BV(13)) {
-		TCON_LCD0->LCD_GINT0_REG = BV(13);
+// PLL_VIDEO0(4x) = 24 MHz * N / M, limits from ccu-sun20i-d1.c
+#define PLL_VIDEO0_N_MIN	12
+#define PLL_VIDEO0_N_MAX	255			// ccu_video0_pll_set() takes uint8_t
+#define PLL_VIDEO0_M_MAX	2
+#define PLL_VIDEO0_MIN		252000000U
+#define PLL_VIDEO0_MAX		2400000000U
+#define TCON_CLK_DIV_MAX	16
 
+/*
+ * In DSI mode the TCON clock is the lane bit rate:
+ *   dclk = pixclk * bpp / (lanes * 4), tcon clk = dclk * 4
+ * The target is the rate the D-PHY PLL really makes, not the ideal one, so
+ * that TCON and D-PHY run at the same speed. Look for
+ *   24 MHz * N / M / div == lane rate
+ * starting from the smallest div, i.e. the slowest PLL.
+ *
+ * pixclk 54.465 MHz -> lane rate 324 MHz -> N = 27, M = 2, div = 1
+ */
+static void tcon_clk_set(const timing_t *timing)
+{
+	uint32_t osc = ccu_clk_hosc_get();
+	uint32_t target = dsi_get_lane_rate(timing, NULL, NULL);
+	uint32_t best_n = 0, best_m = 0, best_div = 0;
+	uint32_t best_err = 0xffffffff;
+
+	for (uint32_t div = 1; div <= TCON_CLK_DIV_MAX && best_err; div++) {
+		for (uint32_t m = 1; m <= PLL_VIDEO0_M_MAX && best_err; m++) {
+			// nearest N for this div and m
+			uint32_t n = ((uint64_t)target * div * m + osc / 2) / osc;
+			if (n < PLL_VIDEO0_N_MIN || n > PLL_VIDEO0_N_MAX)
+				continue;
+
+			uint64_t pll = (uint64_t)osc * n / m;
+			if (pll < PLL_VIDEO0_MIN || pll > PLL_VIDEO0_MAX)
+				continue;
+
+			uint32_t freq = pll / div;
+			uint32_t err = freq > target ? freq - target : target - freq;
+			if (err < best_err) {
+				best_n = n;
+				best_m = m;
+				best_div = div;
+				best_err = err;
+			}
+		}
 	}
+
+	if (best_n == 0) {
+		LOG_E("tcon: no PLL setting for pixclk %dHz", timing->pixclk);
+		return;
+	}
+
+	LOG_D("tcon: pixclk %dHz lane rate %dHz: n=%d m=%d div=%d err=%dHz",
+		timing->pixclk, target, best_n, best_m, best_div, best_err);
+
+	ccu_video0_pll_set(best_n, best_m);
+	ccu_tcon_set_video0x4_div(best_div);
+}
+
+static void tcon_clk_init(const timing_t *timing)
+{
+	tcon_clk_set(timing);
+
+	// DPSS_TOP (TCON_TOP registers), not needed by RGB/LVDS but by DSI
+	CCU->DPSS_TOP_BGR_REG |= BV(16);
+	CCU->DPSS_TOP_BGR_REG |= BV(0);
+
+	// DE0 -> TCON_LCD0, only the DSI host module clock is on
+	TCON_TOP_PORT_SEL = 0;
+	TCON_TOP_GATE_SRC = 0;
+	TCON_TOP_GATE_SRC = TCON_TOP_DSI_GATE;
+
+	CCU->TCONLCD_BGR_REG &= ~BV(16);
+	delay_us(10);
+	ccu_tcon_lcd_enable();
 }
 
 void tcon_lcd_init(timing_t timing)
 {
-	LOG_D("tcon: init dsi\n");
-	//tcon_lcd_disable();
+	LOG_D("tcon: init dsi");
 
-	// Step 2 Clock configuration 
+// Step 1 Clock configuration
 
-	uint32_t tcon_div = 4;
-	tcon_find_clock(timing.pixclk * tcon_div);
+	tcon_clk_init(&timing);
+	LOG_D("tcon_lcd: tcon clk = %dHz pixclk = %dHz",
+		ccu_tcon_get_clk(), ccu_tcon_get_clk() / timing.dsi_bpp * timing.dsi_lanes);
 
-	TCON_LCD0->LCD_DCLK_REG = 4;
+// Step 2 TCON and interrupts off, IO lines tristate
 
-// Step 1 Select HV interface type 
-	
-	TCON_LCD0->LCD_CTL_REG |= BV(24);		// Set the interface type of LCD controlle: 0 - HV(Sync+DE), 1 - 8080 I/F; 
-	//TCON_LCD0->LCD_CTL_REG &= ~BV(0);			// Source Select: 0 - DE, Color - 1
-	TCON_LCD0->LCD_HV_IF_REG &= ~(0xf << 28); 	// Set the HV mode of LCD controller: 0 = 24bit/1cycle parallel mode
-	TCON_LCD0->LCD_CPU_IF_REG |= (1 << 28) | (1 << 16) | (1 << 2) | (1 << 0);
- 	*(uint32_t *)( 0x05461000 + 0x0f8) |= (1 << 3); //ecc_fifo enable
+	TCON_LCD0->LCD_GCTL_REG = 0;
+	TCON_LCD0->LCD_GINT0_REG = 0;
+	TCON_LCD0->LCD_GINT1_REG = 0;
+	TCON_LCD0->LCD_IO_TRI_REG = 0xffffffff;
 
+	// dclk = tcon clk / 4
+	TCON_LCD0->LCD_DCLK_REG = DSI_TCON_DIV;
 
+// Step 3 Resolution, the porches are generated by the DSI host
 
-	// TODO: where does this 2 come from ?
-	LOG_D("tcon_lcd: tcon clk = %dHz pixclk = %dHz\n", ccu_tcon_get_clk() / tcon_div / 2, timing.pixclk); //clk = 648000000Hz pixclk = 55000000Hz
-	//ccu_lvds_enable();
+	TCON_LCD0->LCD_BASIC0_REG = ((timing.lcd_w - 1) << 16) | (timing.lcd_h - 1);
 
-	// init iface
-	uint32_t val = timing.vt - timing.lcd_h - 8;
-	if (val > 31) val = 31;
-	if (val < 10) val = 10;
-	//TCON_LCD0->LCD_CTL_REG |= ((val & 0x1f) << 4); // 7= grid test mode, 1=colorcheck, 2-grray chaeck
-	//TCON_LCD0->LCD_CTL_REG |= (0xa << 4);
+	// 8 bit per color panel: dithering off
+	TCON_LCD0->LCD_FRM_CTL_REG = 0;
 
-//Step 3 Set sequence parameters 
+// Step 4 8080 interface, DSI mode, triggered by the DSI host
 
-	// init timing
-	TCON_LCD0->LCD_BASIC0_REG = ((timing.lcd_w  - 1) << 16) | (timing.lcd_h - 1);
- 	TCON_LCD0->LCD_BASIC1_REG = ((timing.ht - 1) << 16) | (timing.hbp - 1);
-	TCON_LCD0->LCD_BASIC2_REG = ((timing.vt * 2) << 16) | (timing.vbp - 1);
-	TCON_LCD0->LCD_BASIC3_REG = ((timing.hspw)   << 16) | (timing.vspw); 
+	TCON_LCD0->LCD_CTL_REG = (1 << 24);
+	TCON_ECC_FIFO = TCON_ECC_FIFO_EN;
+	TCON_LCD0->LCD_CPU_IF_REG = (1 << 28) |	// DSI mode
+								(1 << 16) |	// trigger FIFO flush
+								(1 << 2)  |	// trigger FIFO enable
+								(1 << 0);	// trigger enable
 
-//Step 4 Open IO output
-
-	// io polarity for h,v,de,clk
-	TCON_LCD0->LCD_IO_TRI_REG = 0xffffffff; // default is 0xffffff (very bad :-)
-	//TCON_LCD0->LCD_IO_POL_REG = 0;//2 < 28; //(0 << 31) | (1 << 28) | (1 << 25) | (1 << 24); //2 << 28; // 2/3phase offset ?! why ?
-    
-	unsigned block_space = (timing.ht * 24 / (7 * 4)) - timing.lcd_w + 40;
+	uint32_t block_space = timing.ht * timing.dsi_bpp / (DSI_TCON_DIV * timing.dsi_lanes);
+	block_space -= timing.lcd_w + 40;
 
 	TCON_LCD0->LCD_CPU_TRIx_REG[0] = ((block_space - 1) << 16) | (timing.lcd_w - 1);
-	TCON_LCD0->LCD_CPU_TRIx_REG[1] = (timing.lcd_h - 1);
+	TCON_LCD0->LCD_CPU_TRIx_REG[1] = timing.lcd_h - 1;
 
-    unsigned start_delay = (timing.vt - timing.lcd_h - 10 - 1);
-    start_delay = start_delay * timing.ht * 149;
-    start_delay = start_delay / (timing.pixclk / 1000) / 8;
-	TCON_LCD0->LCD_CPU_TRIx_REG[2] = (start_delay << 16) | (10);
+	uint32_t start_delay = timing.vt - timing.lcd_h - 10 - 1;
+	start_delay = start_delay * timing.ht * 149;
+	start_delay = start_delay / (timing.pixclk / 1000000) / 8;	// pixclk in MHz
+	TCON_LCD0->LCD_CPU_TRIx_REG[2] = (start_delay << 16) | 10;
 
-	TCON_LCD0->LCD_SAFE_PERIOD_REG = (3000 << 16) | (3);
+	TCON_LCD0->LCD_SAFE_PERIOD_REG = (3000 << 16) | 3;
+
+// Step 5 Open IO output
+
 	TCON_LCD0->LCD_IO_TRI_REG = 0xe0000000;
-	//setup_lvds();
 
+// Step 6 Set and open interrupt function
 
-//Step 5-7 Set and open interrupt function
-
-	// enable line interrupt ...
-	// install irq handler
-	// TCON_LCD0->GINT1_REG = line << 16;
-	// TCON_LCD0->GINT0_REG = BV(29);
-	//
-	TCON_LCD0->LCD_GINT0_REG = BV(31) | BV(13) | BV(1);
 	irq_assign(LCD_IRQn, (void *) tcon_int_handler);
-	irq_enable(LCD_IRQn); 
+	irq_enable(LCD_IRQn);
+	TCON_LCD0->LCD_GINT0_REG = GINT0_VB_EN(0) | GINT0_VB_EN(1) | GINT0_TRI_FINISH_EN;
 
-
-	//tcon_dither();
-	LOG_D("tcon: init done\n");
+	LOG_D("tcon: init done");
 }
 
 void tcon_lcd_enable(void)
 {
-//Step 6-8 Open module enable
-	TCON_LCD0->LCD_CTL_REG |= BV(31);
 	TCON_LCD0->LCD_GCTL_REG |= BV(31);
-
-
-	TCON_LCD0->LCD_DCLK_REG |= (0xf << 28); 
-	ccu_dsi_enable();
+	TCON_LCD0->LCD_CTL_REG |= BV(31);
+	TCON_LCD0->LCD_DCLK_REG |= BV(31);
 }
 
 void tcon_lcd_disable(void)
 {
-	TCON_LCD0->LCD_DCLK_REG &= ~(0xf << 28); 
-	TCON_LCD0->LCD_CTL_REG = 0;
 	TCON_LCD0->LCD_GCTL_REG &= ~BV(31);
-
-	//disable_lvds();
+	TCON_LCD0->LCD_CTL_REG &= ~BV(31);
+	TCON_LCD0->LCD_DCLK_REG &= ~BV(31);
 }
 
+#define DUMP_REG(name, addr, expected) \
+	small_printf("	%s	%08x	(%08x)\n\r", name, *(volatile uint32_t *)(uintptr_t)(addr), expected)
+
+/* register, value read back, (value expected for the CWD686 panel) */
 void tcon_dump_regs(void)
 {
+	small_printf("\n\rClocks\n\r");
+	DUMP_REG("PLL_PERI_CTRL	", 0x02001020, 0);		// depends on boot0
+	DUMP_REG("PLL_VIDEO0_CTRL	", 0x02001040, 0xf8001a02);
+	DUMP_REG("DPSS_TOP_BGR	", 0x02001abc, 0x00010001);
+	DUMP_REG("DSI_CLK		", 0x02001b24, 0x81000003);
+	DUMP_REG("DSI_BGR		", 0x02001b4c, 0x00010001);
+	DUMP_REG("TCONLCD_CLK	", 0x02001b60, 0x81000000);
+	DUMP_REG("TCONLCD_BGR	", 0x02001b7c, 0x00010001);
+	DUMP_REG("TCON_TOP_PORT_SEL", 0x0546001c, 0x00000000);
+	DUMP_REG("TCON_TOP_GATE_SRC", 0x05460020, 0x00010000);
 
-small_printf("\n\rStep 1 Select HV interface type\n\n\r");
+	small_printf("\n\rTCON_LCD0\n\r");
+	DUMP_REG("LCD_GCTL	", 0x05461000, 0x80000000);
+	DUMP_REG("LCD_GINT0	", 0x05461004, 0xc8000000);	// + pending flags
+	DUMP_REG("LCD_CTL		", 0x05461040, 0x81000000);
+	DUMP_REG("LCD_DCLK	", 0x05461044, 0x80000004);
+	DUMP_REG("LCD_BASIC0	", 0x05461048, 0x01df04ff);
+	DUMP_REG("LCD_CPU_IF	", 0x05461060, 0x10010005);	// flush may self-clear
+	DUMP_REG("LCD_IO_TRI	", 0x0546108c, 0xe0000000);
+	DUMP_REG("LCD_ECC_FIFO	", 0x054610f8, 0x00000000);	// written 8, reads 0 on D1
+	DUMP_REG("LCD_CPU_TRI0	", 0x05461160, 0x020801df);
+	DUMP_REG("LCD_CPU_TRI1	", 0x05461164, 0x000004ff);	// + current block
+	DUMP_REG("LCD_CPU_TRI2	", 0x05461168, 0x0fe5000a);
+	DUMP_REG("LCD_SAFE_PERIOD	", 0x054611f0, 0x0bb80003);
 
-small_printf("	TCON_LCD0->LCD_CTL_REG		0x040 	%08x\n\r", *(uint32_t *)( 0x05461000 + 0x040)	);
-small_printf("	TCON_LCD0->LCD_HV_IF_REG	0x058	%08x\n\r", *(uint32_t *)( 0x05461000 + 0x058)	);
+	small_printf("\n\rDSI\n\r");
+	DUMP_REG("DSI_CTL		", 0x05450000, 0x01010001);	// bits 24, 16 set by hardware
+	DUMP_REG("DSI_BASIC_CTL0	", 0x05450010, 0x00030001);
+	DUMP_REG("DSI_BASIC_CTL1	", 0x05450014, 0x000050d7);
+	DUMP_REG("DSI_BASIC_SIZE0	", 0x05450018, 0x0002000a);
+	DUMP_REG("DSI_BASIC_SIZE1	", 0x0545001c, 0x051c0500);
+	DUMP_REG("DSI_INST_JUMP_SEL", 0x05450048, 0x63f07006);
+	DUMP_REG("DSI_TCON_DRQ	", 0x0545007c, 0x10000021);
+	DUMP_REG("DSI_PIXEL_CTL0	", 0x05450080, 0x00010008);
 
-small_printf("\n\rStep 2 Clock configuration\n\n\r");
-
-small_printf("	CCU->PLL_PERI_CTRL_REG		0x020	%08x\n\r",  *(uint32_t *)( 0x02001000 + 0x020)	);
-small_printf("	CCU->PLL_VIDEO0_CTRL_REG	0x040	%08x\n\r",  *(uint32_t *)( 0x02001000 + 0x040)	);
-small_printf("	CCU->TCONLCD_CLK_REG		0xB60	%08x\n\r",  *(uint32_t *)( 0x02001000 + 0xB60)	);
-small_printf("	TCON_LCD0->LCD_DCLK_REG		0x044	%08x\n\r",  *(uint32_t *)( 0x05461000 + 0x044)	);
-small_printf("	CCU->DSI_CLK_REG			0xB24	%08x\n\r",  *(uint32_t *)( 0x02001000 + 0xB24)		);
-
-small_printf("\n\rStep 3 Set sequence parameters\n\n\r");
-
-small_printf("	TCON_LCD0->LCD_BASIC0_REG	0x048	%08x\n\r", *(uint32_t *)( 0x05461000 + 0x048)	);	
-small_printf("	TCON_LCD0->LCD_BASIC1_REG	0x04C	%08x\n\r", *(uint32_t *)( 0x05461000 + 0x04C)	);		
-small_printf("	TCON_LCD0->LCD_BASIC2_REG	0x050	%08x\n\r", *(uint32_t *)( 0x05461000 + 0x050)	);		
-small_printf("	TCON_LCD0->LCD_BASIC3_REG	0x054	%08x\n\r", *(uint32_t *)( 0x05461000 + 0x054)	);	
-
-small_printf("\n\rStep 4 Open IO output\n\n\r");		
-
-small_printf("	TCON_LCD0->LCD_IO_TRI_REG	0x08C	%08x\n\r", *(uint32_t *)( 0x05461000 + 0x08C) 	);			
-small_printf("	TCON_LCD0->LCD_IO_POL_REG	0x088	%08x\n\r", *(uint32_t *)( 0x05461000 + 0x088) 	);		
-
-small_printf("\n\rStep 6 LVDS controller configuration\n\n\r");	
-
-small_printf("	DPHY_PLL_REG0				0x104	%08x\n\r", *(uint32_t *)( 0x05451000 + 0x104)		); 		
-
-
+	small_printf("\n\rD-PHY\n\r");
+	DUMP_REG("DPHY_GCTL	", 0x05451000, 0x00000031);
+	DUMP_REG("DPHY_ANA2	", 0x05451054, 0x0f000012);
+	DUMP_REG("DPHY_ANA3	", 0x05451058, 0xff040000);
+	DUMP_REG("DPHY_ANA4	", 0x0545105c, 0x844635ee);
+	DUMP_REG("DPHY_PLL_REG0	", 0x05451104, 0x00f76c82);
+	DUMP_REG("COMBO_PHY_REG0	", 0x05451110, 0x0000000b);
+	DUMP_REG("COMBO_PHY_REG2	", 0x05451118, 0x00000014);
 }

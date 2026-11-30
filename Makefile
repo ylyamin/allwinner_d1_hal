@@ -51,7 +51,7 @@ ifeq ("$(origin platform)", "command line")
 endif
 
 # LCD: lvds or mipi or rgb
-LCD_D = l
+LCD_D = m
 ifeq ("$(origin lcd)", "command line")
 	ifeq ("$(lcd)","lvds")
 		LCD = lvds

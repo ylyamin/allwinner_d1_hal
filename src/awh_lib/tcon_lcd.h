@@ -36,6 +36,10 @@ typedef struct{
 	uint32_t vbp;
 	uint32_t vt;
 	uint32_t vspw;
+	// MIPI DSI only
+	uint32_t dsi_lanes;	// number of data lanes: 1..4
+	uint32_t dsi_bpp;	// bits per pixel on the link, 24 = RGB888
+	uint32_t dsi_burst;	// 0 - video mode with sync pulses, 1 - burst video mode
 } timing_t;
 
 void tcon_lcd_init(timing_t timing);

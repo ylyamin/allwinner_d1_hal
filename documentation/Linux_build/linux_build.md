@@ -59,20 +59,36 @@ make -j `nproc` -C linux-build ARCH=riscv CROSS_COMPILE=$HOME/riscv64-glibc-gcc-
 
 The login for Linux via ssh is rv/licheerv and via serial interface root/rootpwd.
 
+add  arch/riscv/configs/nezha_defconfig
 
+```
+--- a/arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-v3.14.dts
++++ b/arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-v3.14.dts
+@@ -278,7 +278,7 @@ &mmc0 {
+        broken-cd;
+        bus-width = <4>;
+        disable-wp;
+-       vmmc-supply = <&reg_dcdc1>;
++       vmmc-supply = <&reg_vcc_3v3>;
+        vqmmc-supply = <&reg_vcc_3v3>;
+        pinctrl-0 = <&mmc0_pins>;
+        pinctrl-names = "default";
+```
 
-
-LINUX:
-CONFIG_CGROUPS=y
-CONFIG_USE_OF=y
-CONFIG_OF_LIBFDT_OVERLAY=y
-
-
-
-/ {
-	model = "Sipeed Lichee RV Dock";
-
-	memory@40000000 {
-			device_type = "memory";
-			reg = <0x40000000 0x40000000>; /* 1 GiB RAM */
-	};
+```
+--- a/arch/riscv/boot/dts/allwinner/sun20i-d1-devterm-v3.14.dts
++++ b/arch/riscv/boot/dts/allwinner/sun20i-d1-devterm-v3.14.dts
+@@ -34,6 +34,12 @@ adc@54 {
+                        vref-supply = <&reg_dldo2>;
+                };
+        };
++
++       memory {
++                       device_type = "memory";
++                       reg = <0x40000000 0x40000000>; /* 1 GiB RAM */
++       };
++
+ };
+ 
+ &dsi {
+```
