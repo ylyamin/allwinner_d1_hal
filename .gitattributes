@@ -1,0 +1,3 @@
+# Scripts that run on Linux / U-Boot must keep LF line endings
+*.sh           text eol=lf
+*bootscr.txt   text eol=lf

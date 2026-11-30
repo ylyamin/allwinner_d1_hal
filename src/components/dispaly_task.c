@@ -126,22 +126,22 @@ void display_task_init(void)
 //debug lines in framebuffer3 for pipe 0
 	gr_fill(framebuffer3, w, 20, BG_COLOR_1);
 
-	//1
+	//1 pins, backlight stays off until there is a picture
 	LCD_gpio_init();
-	LCD_bl_open();
 
-	//2
+	//2 mixer has to run before TCON starts to pull pixels
+	de_init();
+
+	//3
 	tcon_lcd_init(timing);
-	
+
 	//4
 	tcon_lcd_enable();
-	
-	//3
-	LCD_panel_init();
-	
 
-	//5
-	de_init();	
+	//5 panel power, reset and init commands, start of video stream
+	LCD_panel_init();
+
+	//6
 	g2d_init();
 
     g2d_rot_config.src_fb = console_framebuffer; //framebuffer;
@@ -177,9 +177,13 @@ void display_task_init(void)
 /*    	g2d_rot(g2d_rot_config_gui); //rotate framebuffer - after rotation vertical lines gone ?
 	while(g2d_rot_finish()); */
 
+	// dump before de_layer_set(): it waits for a frame and hangs if TCON/DSI is not running
+	tcon_dump_regs();
+
 	de_layer_set(framebuffer1, framebuffer2, framebuffer3);
 
-	tcon_dump_regs();
+	//7
+	LCD_bl_open();
 }
 
 uint32_t line_x = 0;
@@ -217,7 +221,7 @@ void display_task_exec(void)
 		while(!g2d_rot_finish());
 
 		g2d_rot(g2d_rot_config_gui);
-		while(g2d_rot_finish()); 
+		while(!g2d_rot_finish());
 
 		de_commit();
 	//} 

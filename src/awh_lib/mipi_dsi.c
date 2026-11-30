@@ -34,10 +34,12 @@
 #include <log.h>
 #include <ccu.h>
 #include <stdbool.h>
-#include <tlsf.h>
+#include <sys/types.h>
+#include "mipi_dsi.h"
+#include "tcon_lcd.h"
 
 ///////////////
-extern tlsf_t mem_pool;
+extern timing_t LCD_get_param(void);
 extern void * memset(void *m, int c, size_t n);
 extern void * memcpy( void *dst0, const void* src0, size_t len0);
 
@@ -46,11 +48,6 @@ extern void * memcpy( void *dst0, const void* src0, size_t len0);
 	typeof(y) _max2 = (y);			\
 	(void) (&_max1 == &_max2);		\
 	_max1 > _max2 ? _max1 : _max2; })
-
-#define max_t(type, x, y) ({			\
-	type __max1 = (x);			\
-	type __max2 = (y);			\
-	__max1 > __max2 ? __max1: __max2; })
 
 #define DIV_ROUND_UP(n,d) (((n) + (d) - 1) / (d))
 
@@ -69,20 +66,20 @@ extern void * memcpy( void *dst0, const void* src0, size_t len0);
 #define rmb()           RISCV_FENCE(ir,ir)
 #define wmb()           RISCV_FENCE(ow,ow)
 
-#define __arch_getl(a)                  (*(unsigned int *)(a))
-#define __arch_putl(v, a)               (*(unsigned int *)(a) = (v))
+#define __arch_getl(a)                  (*(volatile uint32_t *)(a))
+#define __arch_putl(v, a)               (*(volatile uint32_t *)(a) = (v))
 
 #define dmb() mb()
 #define __iormb() rmb()
 #define __iowmb() wmb()
 
-void writel(uint32_t val, void *addr)
+static void writel(uint32_t val, uintptr_t addr)
 {
     __iowmb();
     __arch_putl(val, addr);
 }
 
-uint32_t readl(void *addr)
+static uint32_t readl(uintptr_t addr)
 {
     uint32_t val;
 
@@ -96,16 +93,8 @@ uint32_t readl(void *addr)
 #define DUMP_DSI_INIT 0
 #endif
 
-#ifndef DSI_FULL_INIT
-#define DSI_FULL_INIT 0
-#endif
-
-#ifndef DE2_RESIZE
-#define DE2_RESIZE 0
-#endif
-
-#define DPHY_BASE (0x05450000 + 0x1000)
-#define DSI_BASE  (0x05450000)
+#define DPHY_BASE DSI_DPHY_BASE
+#define DSI_BASE  DSI0_BASE
 
 
 //
@@ -125,95 +114,62 @@ uint32_t readl(void *addr)
 // * run dsi commands on the panel to initialize it/turn it on
 //
 
-/* 	
-	.pixclk = 55000000,
-	.w = 480,
-	.h = 1280,
-	.hbp = 150, //hsync back porch(pixel) + hsync plus width(pixel)
-	.ht = 694,  //hsync total cycle(pixel)
-	.hspw = 40, //hsync plus width(pixel)
-
-	.vbp = 12,  //vsync back porch(line) + vysnc plus width(line)
-	.vt = 1308, //vysnc total cycle(line)
-	.vspw = 10, //vysnc plus width(pixel) 
-
-*/
-
-#define PANEL_HDISPLAY		(480)
-#define PANEL_HSYNC_START	(480 + 64)
-#define PANEL_HSYNC_END		(480 + 40)
-#define PANEL_HTOTAL		(480 + 64 + 40 + 110)
-#define PANEL_VDISPLAY		(1280)
-#define PANEL_VSYNC_START	(1280 + 16)
-#define PANEL_VSYNC_END		(1280 + 16 + 10)
-#define PANEL_VTOTAL		(1280 + 16 + 10 + 2)
-//#define PANEL_CLOCK		(PANEL_HTOTAL * PANEL_VTOTAL * 60 / 1000)
-#define PANEL_CLOCK			55000000 //54465
-#define PANEL_LANES			4
-#define PANEL_DSI_BPP		24
-#define PANEL_BURST			0
-
 /*
- * Init sequence was supplied by the panel vendor:
+ * Video mode of the panel with the names of struct drm_display_mode and
+ * struct mipi_dsi_device, filled from timing_t of the panel driver.
  */
+static struct {
+	int clock;			// kHz
+	int hdisplay;
+	int hsync_start;
+	int hsync_end;
+	int htotal;
+	int vdisplay;
+	int vsync_start;
+	int vsync_end;
+	int vtotal;
+	int lanes;
+	int bpp;
+	bool burst;
+} mode;
 
-struct dcs_seq {
-	uint8_t len;
-	const uint8_t *data;
-	uint8_t type;
-};
-
-static const struct dcs_seq panel_dcs_seq_initlist[] = {
-	{2,   {0xF0,0x5A,0x59} },
-	{2,   {0xF1,0xA5,0xA6} },
-	{14,  {0xB0,0x54,0x32,0x23,0x45,0x44,0x44,0x44,0x44,0x9F,0x00,0x01,0x9F,0x00,0x01} },
-	{10,  {0xB1,0x32,0x84,0x02,0x83,0x29,0x06,0x06,0x72,0x06,0x06} },
-	{1,   {0xB2,0x73} },
-	{20,  {0xB3,0x0B,0x09,0x13,0x11,0x0F,0x0D,0x00,0x00,0x00,0x03,0x00,0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x05,0x07} },
-	{20,  {0xB4,0x0A,0x08,0x12,0x10,0x0E,0x0C,0x00,0x00,0x00,0x03,0x00,0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x04,0x06} },
-	{2,   {0xB6,0x13,0x13} },
-	{4,   {0xB8,0xB4,0x43,0x02,0xCC} },
-	{4,   {0xB9,0xA5,0x20,0xFF,0xC8} },
-	{2,   {0xBA,0x88,0x23} },
-	{10,  {0xBD,0x43,0x0E,0x0E,0x50,0x50,0x29,0x10,0x03,0x44,0x03} },
-	{8,   {0xC1,0x00,0x0C,0x16,0x04,0x00,0x30,0x10,0x04} },
-	{2,   {0xC2,0x21,0x81} },
-	{2,   {0xC3,0x02,0x30} },
-	{2,   {0xC7,0x25,0x6A} },
-	{38,  {0xC8,0x7C,0x68,0x59,0x4E,0x4B,0x3C,0x41,0x2B,0x44,0x43,0x43,0x60,0x4E,0x55,0x47,0x44,0x38,0x27,0x06,0x7C,0x68,0x59,0x4E,0x4B,0x3C,0x41,0x2B,0x44,0x43,0x43,0x60,0x4E,0x55,0x47,0x44,0x38,0x27,0x06} },
-	{6,   {0xD4,0x00,0x00,0x00,0x32,0x04,0x51} },
-	{2,   {0xF1,0x5A,0x59} },
-	{2,   {0xF0,0xA5,0xA6} },
-	{1,   {0x36,0x14} },
-	{1,   {0x35,0x00} },
-	{1,   {0x11,0x00} },
-	{ .type = 1, .len = 120 },
-	{1,   {0x29,0x00} },	
-	{ .type = 1, .len = 20 },
-};
-
-ssize_t mipi_dsi_dcs_write(const uint8_t *data, size_t len);
-
-void panel_init(void)
+/* timing_t: hbp includes hspw and vbp includes vspw */
+static int dsi_mode_set(const timing_t *timing)
 {
-	int i, ret;
+	mode.clock       = timing->pixclk / 1000;
 
-	// run panel init
+	mode.hdisplay    = timing->lcd_w;
+	mode.htotal      = timing->ht;
+	mode.hsync_start = timing->ht - timing->hbp;
+	mode.hsync_end   = mode.hsync_start + timing->hspw;
 
-	for (i = 0; i < ARRAY_SIZE(panel_dcs_seq_initlist); i++) {
-		const struct dcs_seq* s = &panel_dcs_seq_initlist[i];
+	mode.vdisplay    = timing->lcd_h;
+	mode.vtotal      = timing->vt;
+	mode.vsync_start = timing->vt - timing->vbp;
+	mode.vsync_end   = mode.vsync_start + timing->vspw;
 
-		if (s->type) {
-			delay_us(s->len * 1000);
-			continue;
-		}
+	mode.lanes       = timing->dsi_lanes;
+	mode.bpp         = timing->dsi_bpp;
+	mode.burst       = timing->dsi_burst;
 
-        ret = mipi_dsi_dcs_write(s->data, s->len);
-        if (ret < 0) {
-			LOG_D("DCS failed\n");
-                        return;
-		}
+	if (mode.lanes < 1 || mode.lanes > 4) {
+		LOG_E("dsi: wrong number of lanes %d", mode.lanes);
+		return -1;
 	}
+
+	if (mode.bpp != 24) {
+		LOG_E("dsi: only RGB888 is supported, bpp %d", mode.bpp);
+		return -1;
+	}
+
+	if (mode.clock == 0 ||
+	    mode.hsync_start < mode.hdisplay || mode.hsync_end > mode.htotal ||
+	    mode.vsync_start < mode.vdisplay || mode.vsync_end > mode.vtotal) {
+		LOG_E("dsi: wrong timing");
+		return -1;
+	}
+
+	return 0;
 }
 
 // }}}
@@ -329,18 +285,46 @@ static void dphy_update_BVs(unsigned long reg, uint32_t mask, uint32_t val)
 	writel(tmp | val, DPHY_BASE + reg);
 }
 
-static void dphy_enable(void)
-{
-        uint8_t lanes_mask = GENMASK(PANEL_LANES - 1, 0);
-/* 
-	// 150MHz (600 / 4)
-	writel((1 << 15 // enable ) |
-	       (2 << 8 // src: 0=video0(1x) 2=periph0(1x) ) |
-	       ((4 - 1) << 0) // M-1 ,
-	       CCU_MIPI_DSI_CLK);
+/*
+ * Bit rate of one lane the D-PHY PLL really makes for this timing:
+ * 24 MHz * n / div, from sun50i_a100_mipi_dphy_tx_power_on().
+ * div limits the VCO frequency to around 2 GHz:
+ * div = 16 >> order_base_2(DIV_ROUND_UP(symbol_rate, 264 MHz))
+ * n is rounded down, the result is never above the requested rate.
+ *
+ * 54.465 MHz * 24 / 4 = 326.79 Mbps -> div = 8, n = 108 -> 324 Mbps
  */
-#if 1
-//dphy tx power on 
+uint32_t dsi_get_lane_rate(const timing_t *timing, uint32_t *pll_n, uint32_t *pll_div)
+{
+	if (timing->dsi_lanes == 0)
+		return 0;
+
+	uint32_t hosc = ccu_clk_hosc_get();
+	uint32_t rate = (uint64_t)timing->pixclk * timing->dsi_bpp / timing->dsi_lanes;
+	uint32_t ratio = DIV_ROUND_UP((uint64_t)rate, 264000000U);
+	uint32_t div = 16;
+
+	for (uint32_t i = 1; i < ratio && div > 1; i <<= 1)
+		div >>= 1;
+
+	uint32_t n = (uint64_t)rate * div / hosc;
+
+	if (pll_n)
+		*pll_n = n;
+	if (pll_div)
+		*pll_div = div;
+
+	return hosc / div * n;
+}
+
+/*
+ * phy-sun6i-mipi-dphy.c: sun6i_dphy_tx_power_on() with the
+ * sun50i-a100 variant (allwinner,sun20i-d1-mipi-dphy).
+ */
+static void dphy_enable(const timing_t *timing)
+{
+	uint8_t lanes_mask = GENMASK(mode.lanes - 1, 0);
+
 	dphy_write(DPHY_TX_CTL_REG,
 		   DPHY_TX_CTL_HS_TX_CLK_CONT);
 
@@ -364,25 +348,18 @@ static void dphy_enable(void)
 		   DPHY_TX_TIME4_HS_TX_ANA0(3) |
 		   DPHY_TX_TIME4_HS_TX_ANA1(3));
 
-
-#endif
-
-#if 1
-///A100
-	unsigned long mipi_symbol_rate = PANEL_CLOCK;
-	unsigned int div, n;
-
+	/* sun50i_a100_mipi_dphy_tx_power_on() */
 	dphy_write(DPHY_ANA4_REG,
-		    DPHY_ANA4_REG_IB(2) |
-		    DPHY_ANA4_REG_DMPLVD(4) |
-		    DPHY_ANA4_REG_VTT_SET(3) |
-		    DPHY_ANA4_REG_CKDV(3) |
-		    DPHY_ANA4_REG_TMSD(1) |
-		    DPHY_ANA4_REG_TMSC(1) |
-		    DPHY_ANA4_REG_TXPUSD(2) |
-		    DPHY_ANA4_REG_TXPUSC(3) |
-		    DPHY_ANA4_REG_TXDNSD(2) |
-		    DPHY_ANA4_REG_TXDNSC(3));
+		   DPHY_ANA4_REG_IB(2) |
+		   DPHY_ANA4_REG_DMPLVD(4) |
+		   DPHY_ANA4_REG_VTT_SET(3) |
+		   DPHY_ANA4_REG_CKDV(3) |
+		   DPHY_ANA4_REG_TMSD(1) |
+		   DPHY_ANA4_REG_TMSC(1) |
+		   DPHY_ANA4_REG_TXPUSD(2) |
+		   DPHY_ANA4_REG_TXPUSC(3) |
+		   DPHY_ANA4_REG_TXDNSD(2) |
+		   DPHY_ANA4_REG_TXDNSC(3));
 
 	dphy_update_BVs(DPHY_ANA2_REG,
 			DPHY_ANA2_EN_CK_CPU,
@@ -393,118 +370,77 @@ static void dphy_enable(void)
 			DPHY_ANA2_REG_ENIB);
 
 	dphy_write(DPHY_ANA3_REG,
-		    DPHY_ANA3_EN_LDOR |
-		    DPHY_ANA3_EN_LDOC |
-		    DPHY_ANA3_EN_LDOD);
+		   DPHY_ANA3_EN_LDOR |
+		   DPHY_ANA3_EN_LDOC |
+		   DPHY_ANA3_EN_LDOD);
 
 	dphy_write(DPHY_ANA0_REG,
-		    DPHY_ANA0_REG_PLR(4) |
-		    DPHY_ANA0_REG_SFB(1));
+		   DPHY_ANA0_REG_PLR(4) |
+		   DPHY_ANA0_REG_SFB(1));
 
 	dphy_write(SUN50I_COMBO_PHY_REG0,
-		    SUN50I_COMBO_PHY_REG0_EN_CP);
+		   SUN50I_COMBO_PHY_REG0_EN_CP);
 
-	/* Choose a divider to limit the VCO frequency to around 2 GHz. */
-	//div = 16 >> order_base_2(DIV_ROUND_UP(mipi_symbol_rate, 264000000));
-	//n = mipi_symbol_rate * div / 24000000;
+	uint32_t div, n;
+	dsi_get_lane_rate(timing, &n, &div);
 
-//M1 =2, M0 = 0, DIV =0, DET = 1, N = 110, P = 7
-	
 	dphy_write(SUN50I_DPHY_PLL_REG0,
-		     SUN50I_DPHY_PLL_REG0_CP36_EN |
-		     SUN50I_DPHY_PLL_REG0_LDO_EN |
-		     SUN50I_DPHY_PLL_REG0_EN_LVS |
-		     SUN50I_DPHY_PLL_REG0_PLL_EN |
-		     SUN50I_DPHY_PLL_REG0_NDET |
-		     SUN50I_DPHY_PLL_REG0_P(7) |
-		     SUN50I_DPHY_PLL_REG0_N(110) |
-		     SUN50I_DPHY_PLL_REG0_M0(0) |
-		     SUN50I_DPHY_PLL_REG0_M1(2));
+		   SUN50I_DPHY_PLL_REG0_CP36_EN |
+		   SUN50I_DPHY_PLL_REG0_LDO_EN |
+		   SUN50I_DPHY_PLL_REG0_EN_LVS |
+		   SUN50I_DPHY_PLL_REG0_PLL_EN |
+		   SUN50I_DPHY_PLL_REG0_NDET |
+		   SUN50I_DPHY_PLL_REG0_P((div - 1) % 8) |
+		   SUN50I_DPHY_PLL_REG0_N(n) |
+		   SUN50I_DPHY_PLL_REG0_M0((div - 1) / 8) |
+		   SUN50I_DPHY_PLL_REG0_M1(2));
 
 	/* Disable sigma-delta modulation. */
 	dphy_write(SUN50I_DPHY_PLL_REG2, 0);
 
 	dphy_update_BVs(DPHY_ANA4_REG,
-			   SUN6I_DPHY_ANA4_REG_EN_MIPI,
-			   SUN6I_DPHY_ANA4_REG_EN_MIPI);
+			SUN6I_DPHY_ANA4_REG_EN_MIPI,
+			SUN6I_DPHY_ANA4_REG_EN_MIPI);
 
 	dphy_update_BVs(SUN50I_COMBO_PHY_REG0,
-			   SUN50I_COMBO_PHY_REG0_EN_MIPI |
-			   SUN50I_COMBO_PHY_REG0_EN_COMBOLDO,
-			   SUN50I_COMBO_PHY_REG0_EN_MIPI |
-			   SUN50I_COMBO_PHY_REG0_EN_COMBOLDO);
+			SUN50I_COMBO_PHY_REG0_EN_MIPI |
+			SUN50I_COMBO_PHY_REG0_EN_COMBOLDO,
+			SUN50I_COMBO_PHY_REG0_EN_MIPI |
+			SUN50I_COMBO_PHY_REG0_EN_COMBOLDO);
 
 	dphy_write(SUN50I_COMBO_PHY_REG2,
-		     SUN50I_COMBO_PHY_REG2_HS_STOP_DLY(20));
+		   SUN50I_COMBO_PHY_REG2_HS_STOP_DLY(20));
 	delay_us(1);
-#endif
-#if 0
-///A31
- 	dphy_write(DPHY_ANA0_REG,
-		   DPHY_ANA0_REG_PWS |
-		   DPHY_ANA0_REG_DMPC |
-		   DPHY_ANA0_REG_SLV(7) |
-		   DPHY_ANA0_REG_DMPD(lanes_mask) |
-		   DPHY_ANA0_REG_DEN(lanes_mask));
 
-	dphy_write(DPHY_ANA1_REG,
-		   DPHY_ANA1_REG_CSMPS(1) |
-		   DPHY_ANA1_REG_SVTT(7));
-
-	dphy_write(DPHY_ANA4_REG,
-		   DPHY_ANA4_REG_CKDV(1) |
-		   DPHY_ANA4_REG_TMSC(1) |
-		   DPHY_ANA4_REG_TMSD(1) |
-		   DPHY_ANA4_REG_TXDNSC(1) |
-		   DPHY_ANA4_REG_TXDNSD(1) |
-		   DPHY_ANA4_REG_TXPUSC(1) |
-		   DPHY_ANA4_REG_TXPUSD(1) |
-		   DPHY_ANA4_REG_DMPLVC |
-		   DPHY_ANA4_REG_DMPLVD(lanes_mask));
-
-	dphy_write(DPHY_ANA2_REG,
-		   DPHY_ANA2_REG_ENIB);
-	delay_us(5);
-
-	dphy_write(DPHY_ANA3_REG,
-		   DPHY_ANA3_EN_LDOR |
-		   DPHY_ANA3_EN_LDOC |
-		   DPHY_ANA3_EN_LDOD);
-	delay_us(1); 
-/////
-#endif
-
-#if 1
+	/* back in sun6i_dphy_tx_power_on() */
 	dphy_update_BVs(DPHY_ANA3_REG,
-			 DPHY_ANA3_EN_VTTC |
-			 DPHY_ANA3_EN_VTTD_MASK,
-			 DPHY_ANA3_EN_VTTC |
-			 DPHY_ANA3_EN_VTTD(lanes_mask));
+			DPHY_ANA3_EN_VTTC |
+			DPHY_ANA3_EN_VTTD_MASK,
+			DPHY_ANA3_EN_VTTC |
+			DPHY_ANA3_EN_VTTD(lanes_mask));
 	delay_us(1);
 
 	dphy_update_BVs(DPHY_ANA3_REG,
-			 DPHY_ANA3_EN_DIV,
-			 DPHY_ANA3_EN_DIV);
+			DPHY_ANA3_EN_DIV,
+			DPHY_ANA3_EN_DIV);
 	delay_us(1);
 
 	dphy_update_BVs(DPHY_ANA2_REG,
-			 DPHY_ANA2_EN_CK_CPU,
-			 DPHY_ANA2_EN_CK_CPU);
+			DPHY_ANA2_EN_CK_CPU,
+			DPHY_ANA2_EN_CK_CPU);
 	delay_us(1);
 
 	dphy_update_BVs(DPHY_ANA1_REG,
-			 DPHY_ANA1_REG_VTTMODE,
-			 DPHY_ANA1_REG_VTTMODE);
+			DPHY_ANA1_REG_VTTMODE,
+			DPHY_ANA1_REG_VTTMODE);
 
 	dphy_update_BVs(DPHY_ANA2_REG,
-			 DPHY_ANA2_EN_P2S_CPU_MASK,
-			 DPHY_ANA2_EN_P2S_CPU(lanes_mask));
+			DPHY_ANA2_EN_P2S_CPU_MASK,
+			DPHY_ANA2_EN_P2S_CPU(lanes_mask));
 
 	dphy_write(DPHY_GCTL_REG,
-		   DPHY_GCTL_LANE_NUM(PANEL_LANES) |
+		   DPHY_GCTL_LANE_NUM(mode.lanes) |
 		   DPHY_GCTL_EN);
-#endif
-
 }
 
 // }}}
@@ -791,11 +727,15 @@ static uint16_t sun6i_dsi_crc_compute(uint8_t const *buffer, size_t len)
         return crc_ccitt(0xffff, buffer, len);
 }
 
-static uint16_t sun6i_dsi_crc_repeat(uint8_t pd, uint8_t *buffer, size_t len)
+/* CRC of len times the byte pd, no payload buffer needed */
+static uint16_t sun6i_dsi_crc_repeat(uint8_t pd, size_t len)
 {
-        memset(buffer, pd, len);
+        uint16_t crc = 0xffff;
 
-        return sun6i_dsi_crc_compute(buffer, len);
+        while (len--)
+                crc = crc_ccitt_byte(crc, pd);
+
+        return crc;
 }
 
 static uint32_t sun6i_dsi_build_sync_pkt(uint8_t dt, uint8_t vc, uint8_t d0, uint8_t d1)
@@ -816,11 +756,11 @@ static uint32_t sun6i_dsi_build_blk0_pkt(uint8_t vc, uint16_t wc)
                                         wc & 0xff, wc >> 8);
 }
 
-static uint32_t sun6i_dsi_build_blk1_pkt(uint16_t pd, uint8_t *buffer, size_t len)
+static uint32_t sun6i_dsi_build_blk1_pkt(uint16_t pd, size_t len)
 {
         uint32_t val = SUN6I_DSI_BLK_PD(pd);
 
-        return val | SUN6I_DSI_BLK_PF(sun6i_dsi_crc_repeat(pd, buffer, len));
+        return val | SUN6I_DSI_BLK_PF(sun6i_dsi_crc_repeat(pd, len));
 }
 
 static uint32_t dsi_read(unsigned long reg)
@@ -868,7 +808,7 @@ static void sun6i_dsi_inst_setup(enum sun6i_dsi_inst_id id,
 
 static void sun6i_dsi_inst_init(void)
 {
-        uint8_t lanes_mask = GENMASK(PANEL_LANES - 1, 0);
+        uint8_t lanes_mask = GENMASK(mode.lanes - 1, 0);
 
 	sun6i_dsi_inst_setup(DSI_INST_ID_LP11, DSI_INST_MODE_STOP,
 			     true, lanes_mask, 0, 0);
@@ -903,18 +843,18 @@ static void sun6i_dsi_inst_init(void)
 
 static uint16_t sun6i_dsi_get_line_num(void)
 {
-	unsigned int Bpp = PANEL_DSI_BPP / 8;
+	int Bpp = mode.bpp / 8;
 
-	return PANEL_HTOTAL * Bpp / PANEL_LANES;
+	return mode.htotal * Bpp / mode.lanes;
 }
 
-#define SUN6I_DSI_TCON_DIV	6
+#define SUN6I_DSI_TCON_DIV	4
 
 static uint16_t sun6i_dsi_get_drq_edge0(uint16_t line_num, uint16_t edge1)
 {
 	uint16_t edge0 = edge1;
 
-	edge0 += (PANEL_HDISPLAY + 40) * SUN6I_DSI_TCON_DIV / 8;
+	edge0 += (mode.hdisplay + 40) * SUN6I_DSI_TCON_DIV / 8;
 
 	if (edge0 > line_num)
 		return edge0 - line_num;
@@ -924,12 +864,12 @@ static uint16_t sun6i_dsi_get_drq_edge0(uint16_t line_num, uint16_t edge1)
 
 static uint16_t sun6i_dsi_get_drq_edge1(uint16_t line_num)
 {
-	unsigned int Bpp = PANEL_DSI_BPP / 8;
-	unsigned int hbp = PANEL_HTOTAL - PANEL_HSYNC_END;
+	int Bpp = mode.bpp / 8;
+	int hbp = mode.htotal - mode.hsync_end;
 	uint16_t edge1;
 
 	edge1 = SUN6I_DSI_SYNC_POINT;
-	edge1 += (PANEL_HDISPLAY + hbp + 20) * Bpp / PANEL_LANES;
+	edge1 += (mode.hdisplay + hbp + 20) * Bpp / mode.lanes;
 
 	if (edge1 > line_num)
 		return line_num;
@@ -941,7 +881,7 @@ static void sun6i_dsi_setup_burst(void)
 {
         uint32_t val = 0;
 
-        if (PANEL_BURST) {
+        if (mode.burst) {
                 uint16_t line_num = sun6i_dsi_get_line_num();
                 uint16_t edge0, edge1;
 
@@ -957,11 +897,11 @@ static void sun6i_dsi_setup_burst(void)
                              SUN6I_DSI_BURST_LINE_SYNC_POINT(SUN6I_DSI_SYNC_POINT));
 
                 val = SUN6I_DSI_TCON_DRQ_ENABLE_MODE;
-        } else if ((PANEL_HSYNC_START - PANEL_HDISPLAY) > 20) {
+        } else if ((mode.hsync_start - mode.hdisplay) > 20) {
                 /* Maaaaaagic */
-                uint16_t drq = (PANEL_HSYNC_START - PANEL_HDISPLAY) - 20;
+                uint16_t drq = (mode.hsync_start - mode.hdisplay) - 20;
 
-                drq *= PANEL_DSI_BPP;
+                drq *= mode.bpp;
                 drq /= 32;
 
                 val = (SUN6I_DSI_TCON_DRQ_ENABLE_MODE |
@@ -975,10 +915,10 @@ static void sun6i_dsi_setup_inst_loop(void)
 {
         uint16_t delay = 50 - 1;
 
-        if (PANEL_BURST) {
-                uint32_t hsync_porch = (PANEL_HTOTAL - PANEL_HDISPLAY) * 150;
+        if (mode.burst) {
+                uint32_t hsync_porch = (mode.htotal - mode.hdisplay) * 150;
 
-                delay = (hsync_porch / ((PANEL_CLOCK / 1000) * 8));
+                delay = (hsync_porch / ((mode.clock / 1000) * 8));
                 delay -= 50;
         }
 
@@ -1006,7 +946,7 @@ static void sun6i_dsi_setup_format(unsigned channel)
 
         val |= SUN6I_DSI_PIXEL_PH_DT(dt);
 
-	wc = PANEL_HDISPLAY * PANEL_DSI_BPP / 8;
+	wc = mode.hdisplay * mode.bpp / 8;
 	val |= SUN6I_DSI_PIXEL_PH_WC(wc);
 	val |= SUN6I_DSI_PIXEL_PH_ECC(sun6i_dsi_ecc_compute(val));
 
@@ -1026,21 +966,17 @@ static void sun6i_dsi_setup_format(unsigned channel)
 
 static void sun6i_dsi_setup_timings(unsigned channel)
 {
-        unsigned int Bpp = PANEL_DSI_BPP / 8;
+        int Bpp = mode.bpp / 8;
         uint16_t hbp = 0, hfp = 0, hsa = 0, hblk = 0, vblk = 0;
         uint32_t basic_ctl = 0;
-        size_t bytes;
-        uint8_t *buffer;
 
-        /* Do all timing calculations up front to allocate buffer space */
-
-        if (PANEL_BURST) {
-                hblk = PANEL_HDISPLAY * Bpp;
+        if (mode.burst) {
+                hblk = mode.hdisplay * Bpp;
                 basic_ctl = SUN6I_DSI_BASIC_CTL_VIDEO_BURST |
                             SUN6I_DSI_BASIC_CTL_HSA_HSE_DIS |
                             SUN6I_DSI_BASIC_CTL_HBP_DIS;
 
-                if (PANEL_LANES == 4)
+                if (mode.lanes == 4)
                         basic_ctl |= SUN6I_DSI_BASIC_CTL_TRAIL_FILL |
                                      SUN6I_DSI_BASIC_CTL_TRAIL_INV(0xc);
         } else {
@@ -1050,8 +986,8 @@ static void sun6i_dsi_setup_timings(unsigned channel)
                  * (4 bytes). Its minimal size is therefore 10 bytes
                  */
 #define HSA_PACKET_OVERHEAD     10
-                hsa = max((unsigned int)HSA_PACKET_OVERHEAD,
-                          (PANEL_HSYNC_END - PANEL_HSYNC_START) * Bpp - HSA_PACKET_OVERHEAD);
+                hsa = max(HSA_PACKET_OVERHEAD,
+                          (mode.hsync_end - mode.hsync_start) * Bpp - HSA_PACKET_OVERHEAD);
 
                 /*
                  * The backporch is set using a blanking packet (4
@@ -1059,8 +995,8 @@ static void sun6i_dsi_setup_timings(unsigned channel)
                  * therefore 6 bytes
                  */
 #define HBP_PACKET_OVERHEAD     6
-                hbp = max((unsigned int)HBP_PACKET_OVERHEAD,
-                          (PANEL_HTOTAL - PANEL_HSYNC_END) * Bpp - HBP_PACKET_OVERHEAD);
+                hbp = max(HBP_PACKET_OVERHEAD,
+                          (mode.htotal - mode.hsync_end) * Bpp - HBP_PACKET_OVERHEAD);
 
                 /*
                  * The frontporch is set using a sync event (4 bytes)
@@ -1069,8 +1005,8 @@ static void sun6i_dsi_setup_timings(unsigned channel)
                  * 16 bytes
                  */
 #define HFP_PACKET_OVERHEAD     16
-                hfp = max((unsigned int)HFP_PACKET_OVERHEAD,
-                          (PANEL_HSYNC_START - PANEL_HDISPLAY) * Bpp - HFP_PACKET_OVERHEAD);
+                hfp = max(HFP_PACKET_OVERHEAD,
+                          (mode.hsync_start - mode.hdisplay) * Bpp - HFP_PACKET_OVERHEAD);
 
                 /*
                  * The blanking is set using a sync event (4 bytes)
@@ -1078,8 +1014,8 @@ static void sun6i_dsi_setup_timings(unsigned channel)
                  * bytes). Its minimal size is therefore 10 bytes.
                  */
 #define HBLK_PACKET_OVERHEAD    10
-                hblk = max((unsigned int)HBLK_PACKET_OVERHEAD,
-                           (PANEL_HTOTAL - (PANEL_HSYNC_END - PANEL_HSYNC_START)) * Bpp -
+                hblk = max(HBLK_PACKET_OVERHEAD,
+                           (mode.htotal - (mode.hsync_end - mode.hsync_start)) * Bpp -
                            HBLK_PACKET_OVERHEAD);
 
                 /*
@@ -1090,11 +1026,6 @@ static void sun6i_dsi_setup_timings(unsigned channel)
                  */
                 vblk = 0;
         }
-
-        /* How many bytes do we need to send all payloads? */
-        bytes = max_t(size_t, max(max(hfp, hblk), max(hsa, hbp)), vblk);
-	
-	buffer = tlsf_malloc(mem_pool, bytes);
 
         dsi_write(SUN6I_DSI_BASIC_CTL_REG, basic_ctl);
 
@@ -1119,51 +1050,51 @@ static void sun6i_dsi_setup_timings(unsigned channel)
 					   0, 0));
 
 	dsi_write(SUN6I_DSI_BASIC_SIZE0_REG,
-		  SUN6I_DSI_BASIC_SIZE0_VSA(PANEL_VSYNC_END -
-					    PANEL_VSYNC_START) |
-		  SUN6I_DSI_BASIC_SIZE0_VBP(PANEL_VTOTAL -
-					    PANEL_VSYNC_END));
+		  SUN6I_DSI_BASIC_SIZE0_VSA(mode.vsync_end -
+					    mode.vsync_start) |
+		  SUN6I_DSI_BASIC_SIZE0_VBP(mode.vtotal -
+					    mode.vsync_end));
 
 	dsi_write(SUN6I_DSI_BASIC_SIZE1_REG,
-		  SUN6I_DSI_BASIC_SIZE1_VACT(PANEL_VDISPLAY) |
-		  SUN6I_DSI_BASIC_SIZE1_VT(PANEL_VTOTAL));
+		  SUN6I_DSI_BASIC_SIZE1_VACT(mode.vdisplay) |
+		  SUN6I_DSI_BASIC_SIZE1_VT(mode.vtotal));
 
 	/* sync */
 	dsi_write(SUN6I_DSI_BLK_HSA0_REG,
 		  sun6i_dsi_build_blk0_pkt(channel, hsa));
 	dsi_write(SUN6I_DSI_BLK_HSA1_REG,
-		  sun6i_dsi_build_blk1_pkt(0, buffer, hsa));
+		  sun6i_dsi_build_blk1_pkt(0, hsa));
 
 	/* backporch */
 	dsi_write(SUN6I_DSI_BLK_HBP0_REG,
 		  sun6i_dsi_build_blk0_pkt(channel, hbp));
 	dsi_write(SUN6I_DSI_BLK_HBP1_REG,
-		  sun6i_dsi_build_blk1_pkt(0, buffer, hbp));
+		  sun6i_dsi_build_blk1_pkt(0, hbp));
 
 	/* frontporch */
 	dsi_write(SUN6I_DSI_BLK_HFP0_REG,
 		  sun6i_dsi_build_blk0_pkt(channel, hfp));
 	dsi_write(SUN6I_DSI_BLK_HFP1_REG,
-		  sun6i_dsi_build_blk1_pkt(0, buffer, hfp));
+		  sun6i_dsi_build_blk1_pkt(0, hfp));
 
 	/* hblk */
 	dsi_write(SUN6I_DSI_BLK_HBLK0_REG,
 		  sun6i_dsi_build_blk0_pkt(channel, hblk));
 	dsi_write(SUN6I_DSI_BLK_HBLK1_REG,
-		  sun6i_dsi_build_blk1_pkt(0, buffer, hblk));
+		  sun6i_dsi_build_blk1_pkt(0, hblk));
 
 	/* vblk */
 	dsi_write(SUN6I_DSI_BLK_VBLK0_REG,
 		  sun6i_dsi_build_blk0_pkt(channel, vblk));
 	dsi_write(SUN6I_DSI_BLK_VBLK1_REG,
-		  sun6i_dsi_build_blk1_pkt(0, buffer, vblk));
+		  sun6i_dsi_build_blk1_pkt(0, vblk));
 }
 
 static uint16_t sun6i_dsi_get_video_start_delay(void)
 {
-        uint16_t delay = PANEL_VTOTAL - (PANEL_VSYNC_START - PANEL_VDISPLAY) + 1;
-        if (delay > PANEL_VTOTAL)
-                delay = delay % PANEL_VTOTAL;
+        uint16_t delay = mode.vtotal - (mode.vsync_start - mode.vdisplay) + 1;
+        if (delay > mode.vtotal)
+                delay = delay % mode.vtotal;
 	if (delay < 1)
 		delay = 1;
 
@@ -1229,6 +1160,7 @@ static int sun6i_dsi_start(enum sun6i_dsi_start_inst func)
                 break;
         }
 
+        sun6i_dsi_inst_abort();
         sun6i_dsi_inst_commit();
 
         if (func == DSI_START_HSC)
@@ -1256,86 +1188,101 @@ static uint32_t sun6i_dsi_dcs_build_pkt_hdr(uint8_t type, const uint8_t* buf, un
         return pkt;
 }
 
+/*
+ * data[0] is the DCS command, data[1..len-1] its parameters.
+ * Packet type is selected like mipi_dsi_dcs_write_buffer() does.
+ */
+#define DCS_MAX_LEN	64
+
 ssize_t mipi_dsi_dcs_write(const uint8_t *data, size_t len)
 {
-        int ret;
+	if (len == 0 || len > DCS_MAX_LEN)
+		return -1;
 
-        dsi_write(SUN6I_DSI_CMD_CTL_REG,
-                     SUN6I_DSI_CMD_CTL_RX_OVERFLOW |
-                     SUN6I_DSI_CMD_CTL_RX_FLAG |
-                     SUN6I_DSI_CMD_CTL_TX_FLAG);
+	if (sun6i_dsi_inst_wait_for_completion() < 0)
+		sun6i_dsi_inst_abort();
 
-	if (len >= 1 && len <= 2) {
+	dsi_write(SUN6I_DSI_CMD_CTL_REG,
+		  SUN6I_DSI_CMD_CTL_RX_OVERFLOW |
+		  SUN6I_DSI_CMD_CTL_RX_FLAG |
+		  SUN6I_DSI_CMD_CTL_TX_FLAG);
+
+	if (len <= 2) {
 		// short packet
 		dsi_write(SUN6I_DSI_CMD_TX_REG(0),
 			  sun6i_dsi_dcs_build_pkt_hdr(len == 1 ?
 				MIPI_DSI_DCS_SHORT_WRITE : MIPI_DSI_DCS_SHORT_WRITE_PARAM,
 				data, len));
 
-		dsi_write(SUN6I_DSI_CMD_CTL_REG, (4 - 1));
-
-		sun6i_dsi_start(DSI_START_LPTX);
-	} else if (len > 2) {
-		int bounce_len = 0;
-		uint8_t *bounce;
-		uint16_t crc;
+		dsi_update_BVs(SUN6I_DSI_CMD_CTL_REG, 0xff, 4 - 1);
+	} else {
+		// long packet: header, payload, CRC
+		uint32_t bounce[(DCS_MAX_LEN + sizeof(uint16_t) + 3) / 4];
+		uint16_t crc = sun6i_dsi_crc_compute(data, len);
+		size_t bounce_len = len + sizeof(crc);
 
 		dsi_write(SUN6I_DSI_CMD_TX_REG(0),
 			  sun6i_dsi_dcs_build_pkt_hdr(MIPI_DSI_DCS_LONG_WRITE, data, len));
 
-		bounce = tlsf_malloc(mem_pool, (len + sizeof(crc) + 4));
-		memset(bounce,0,(len + sizeof(crc) + 4));
-
+		memset(bounce, 0, sizeof(bounce));
 		memcpy(bounce, data, len);
-		bounce_len += len;
+		memcpy((uint8_t *)bounce + len, &crc, sizeof(crc));
 
-		crc = sun6i_dsi_crc_compute(bounce, len);
-		memcpy(bounce + bounce_len, &crc, sizeof(crc));
-		bounce_len += sizeof(crc);
-
-		for (unsigned i = 0; i < DIV_ROUND_UP(bounce_len, 4); i++)
-			dsi_write(SUN6I_DSI_CMD_TX_REG(1 + i), ((uint32_t*)bounce)[i]);
+		for (size_t i = 0; i < DIV_ROUND_UP(bounce_len, 4); i++)
+			dsi_write(SUN6I_DSI_CMD_TX_REG(1 + i), bounce[i]);
 
 		dsi_write(SUN6I_DSI_CMD_CTL_REG, bounce_len + 4 - 1);
+	}
 
-		sun6i_dsi_start(DSI_START_LPTX);
-		/*
-		 * TODO: There's some BVs (reg 0x200, BVs 8/9) that
-		 * apparently can be used to check whether the data have been
-		 * sent, but I couldn't get it to work reliably.
-		 */
-	} else {
+	sun6i_dsi_start(DSI_START_LPTX);
+
+	if (sun6i_dsi_inst_wait_for_completion() < 0) {
+		LOG_E("dsi: DCS 0x%x timeout", data[0]);
+		sun6i_dsi_inst_abort();
 		return -1;
 	}
 
-	ret = sun6i_dsi_inst_wait_for_completion();
-	if (ret < 0) {
-		sun6i_dsi_inst_abort();
-		return ret;
-	}
-
-	return 0;
+	return len;
 }
 
+/*
+ * DSI host and D-PHY share one bus gate/reset (CLK/RST_BUS_MIPI_DSI).
+ * CLK_MIPI_DSI only feeds the D-PHY: PLL_PERI(1x) 600 MHz / 4 = 150 MHz.
+ * The DSI host module clock is the TCON_TOP DSI gate, see tcon_lcd_init().
+ */
+static void dsi_clk_enable(void)
+{
+	CCU->DSI_BGR_REG &= ~BV(16);
+	delay_us(10);
+	CCU->DSI_BGR_REG |= BV(16);
+	CCU->DSI_BGR_REG |= BV(0);
+
+	CCU->DSI_CLK_REG = (1 << 24) | (4 - 1);
+	CCU->DSI_CLK_REG |= BV(31);
+	delay_us(10);
+}
+
+/* sun6i_dsi_encoder_enable() up to drm_panel_prepare() */
 void dsi_init(void)
 {
-        /*
-         * Enable the DSI block.
-         */
-#if DUMP_DSI_INIT
-	LOG_D("struct reg_inst dsi_init_seq[] = {\n");
-#endif
-        dsi_write(SUN6I_DSI_CTL_REG, SUN6I_DSI_CTL_EN);
+	timing_t timing = LCD_get_param();
 
-        dsi_write(SUN6I_DSI_BASIC_CTL0_REG,
+	if (dsi_mode_set(&timing) < 0)
+		return;
+
+	dsi_clk_enable();
+
+	dsi_write(SUN6I_DSI_CTL_REG, SUN6I_DSI_CTL_EN);
+
+	dsi_write(SUN6I_DSI_BASIC_CTL0_REG,
 		  SUN6I_DSI_BASIC_CTL0_ECC_EN | SUN6I_DSI_BASIC_CTL0_CRC_EN);
 
-        dsi_write(SUN6I_DSI_TRANS_START_REG, 10);
-        dsi_write(SUN6I_DSI_TRANS_ZERO_REG, 0);
+	dsi_write(SUN6I_DSI_TRANS_START_REG, 10);
+	dsi_write(SUN6I_DSI_TRANS_ZERO_REG, 0);
 
-        sun6i_dsi_inst_init();
+	sun6i_dsi_inst_init();
 
-        dsi_write(SUN6I_DSI_DEBUG_DATA_REG, 0xff);
+	dsi_write(SUN6I_DSI_DEBUG_DATA_REG, 0xff);
 
 	uint16_t delay = sun6i_dsi_get_video_start_delay();
 	dsi_write(SUN6I_DSI_BASIC_CTL1_REG,
@@ -1344,22 +1291,15 @@ void dsi_init(void)
 		  SUN6I_DSI_BASIC_CTL1_VIDEO_PRECISION |
 		  SUN6I_DSI_BASIC_CTL1_VIDEO_MODE);
 
-        sun6i_dsi_setup_burst();
-        sun6i_dsi_setup_inst_loop();
-        sun6i_dsi_setup_format(0);
-        sun6i_dsi_setup_timings(0);
+	sun6i_dsi_setup_burst();
+	sun6i_dsi_setup_inst_loop();
+	sun6i_dsi_setup_format(0);
+	sun6i_dsi_setup_timings(0);
 
-#if DUMP_DSI_INIT
-	LOG_D("};\n");
-#endif
-
-	dphy_enable();
-
-	// wait for initialization (5-120ms, depending on mode... hmm?)
-	delay_us(15000);
+	dphy_enable(&timing);
 }
 
-
+/* Clock lane to HS, then start the video stream. No DCS after this point. */
 void dsi_start(void)
 {
 	sun6i_dsi_start(DSI_START_HSC);

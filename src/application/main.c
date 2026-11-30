@@ -30,7 +30,7 @@ void main(void)
     
     console_task_inputs_init();
 
-    usb_task_init();
+    //usb_task_init();
 
 #endif
 
@@ -40,13 +40,13 @@ void main(void)
     {
 
 #if (LCD == LCD_LVDS)        
-        if(i == 100)
+/*         if(i == 100)
         {
             run_command("doom");
         }
-        i++;
+        i++; */
 
-        usb_task_exec(); // usb work only when dcache not enabled 
+        //usb_task_exec(); // usb work only when dcache not enabled 
                 
         console_render();    
         
