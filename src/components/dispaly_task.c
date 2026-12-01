@@ -91,7 +91,7 @@ void display_task_init(void)
 			{ //gui screen
 				.w = 20,
 				.h = timing.lcd_scale_h,
-				.offset_w = 0,
+				.offset_w = timing.lcd_scale_w - 20,
 				.offset_h = 0,
 				.fmt = LAY_FBFMT_ARGB_8888,
 				.alpha = 0xff,
@@ -102,11 +102,11 @@ void display_task_init(void)
  	de_config(layers,blender);
 
 //debug lines in framebuffer1 for pipe 0
-	w = timing.lcd_scale_h;  //1280
- 	h = timing.lcd_scale_w;  //480 
+	h = timing.lcd_scale_h;  //1280
+ 	w = timing.lcd_scale_w;  //480 
 	gr_fill(framebuffer1,w,h, 0xFFFFFFFF);
 
-#if 0
+#if 1
 	gr_draw_hline_xyw(framebuffer1, w, h, /*x*/ 10,		/*y*/ 10,		/*ww*/ w - 20, LINE_COLOR_1);
 	gr_draw_hline_xyw(framebuffer1, w, h, /*x*/ 10,		/*y*/ h - 10,	/*ww*/ w - 20, LINE_COLOR_1);
 	gr_draw_vline_xyh(framebuffer1, w, h, /*x*/ 10,		/*y*/ 10,		/*hh*/ h - 20, LINE_COLOR_1);
@@ -119,12 +119,14 @@ void display_task_init(void)
 	w = doom_w;
  	h = doom_h;
 
-	gr_fill(framebuffer2,w,h, BG_COLOR_2);
+	gr_fill(framebuffer2,w,h, 0xFF00FF00);
  	gr_draw_line(framebuffer2,w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
 	gr_draw_line(framebuffer2,w,h, w-1, 0, 0, h-1, LINE_COLOR_1); 
 
 //debug lines in framebuffer3 for pipe 0
-	gr_fill(framebuffer3, w, 20, BG_COLOR_1);
+	h = timing.lcd_scale_h;  //1280
+ 	w = 20;  //480 
+	gr_fill(framebuffer3, w, h, 0xFFFFFF00);
 
 	//1 pins, backlight stays off until there is a picture
 	LCD_gpio_init();
@@ -150,11 +152,11 @@ void display_task_init(void)
     g2d_rot_config.src_h = timing.lcd_scale_w;//480
     g2d_rot_config.dst_w = timing.lcd_scale_w;//480
     g2d_rot_config.dst_h = timing.lcd_scale_h;//1280
-	g2d_rot_config.rot_angle = CW_270;
+	g2d_rot_config.rot_angle = CW_90;
     g2d_rot_config.fmt = LAY_FBFMT_ARGB_8888;
 
-/* 	g2d_rot(g2d_rot_config); //rotate framebuffer - after rotation vertical lines gone ?
-	while(g2d_rot_finish()); */
+	g2d_rot(g2d_rot_config); //rotate framebuffer - after rotation vertical lines gone ?
+	while(!g2d_rot_finish());
 
     g2d_rot_doom_config.src_fb = doom_framebuffer;
     g2d_rot_doom_config.dst_fb = framebuffer2;
@@ -162,7 +164,7 @@ void display_task_init(void)
     g2d_rot_doom_config.src_h = 200;
     g2d_rot_doom_config.dst_w = 200;
     g2d_rot_doom_config.dst_h = 320;
-    g2d_rot_doom_config.rot_angle = CW_270;
+    g2d_rot_doom_config.rot_angle = CW_90;
     g2d_rot_doom_config.fmt = LAY_FBFMT_ARGB_8888;
 
     g2d_rot_config_gui.src_fb = gui_framebuffer;
@@ -171,14 +173,11 @@ void display_task_init(void)
     g2d_rot_config_gui.src_h = 20;//480
     g2d_rot_config_gui.dst_w = 20;//480
     g2d_rot_config_gui.dst_h = timing.lcd_scale_h;//1280
-	g2d_rot_config_gui.rot_angle = CW_270;
+	g2d_rot_config_gui.rot_angle = CW_90;
     g2d_rot_config_gui.fmt = LAY_FBFMT_ARGB_8888;
 
-/*    	g2d_rot(g2d_rot_config_gui); //rotate framebuffer - after rotation vertical lines gone ?
-	while(g2d_rot_finish()); */
-
-	// dump before de_layer_set(): it waits for a frame and hangs if TCON/DSI is not running
-	tcon_dump_regs();
+   	g2d_rot(g2d_rot_config_gui); //rotate framebuffer - after rotation vertical lines gone ?
+	while(!g2d_rot_finish());
 
 	de_layer_set(framebuffer1, framebuffer2, framebuffer3);
 
@@ -194,28 +193,29 @@ void display_task_exec(void)
 {
 #if 0
 	//debug lines in framebuffer for pipe 0
- 	uint32_t w = de_layer_get_h();
-	uint32_t h = de_layer_get_w();
+ 	uint32_t h = de_layer_get_h();
+	uint32_t w = de_layer_get_w();
 	timing_t timing = LCD_get_param();
 
-    /* if (get_time_ms() > ms + 5)
+    if (get_time_ms() > ms + 5)
 	{
-		ms = get_time_ms(); */
+		ms = get_time_ms();
 
-		gr_draw_line(framebuffer, w, h, line_x, 0, line_x, h-1, BG_COLOR_1);	// clean previous
-		gr_draw_line(framebuffer, w, h, 0, line_y, w-1, line_y, BG_COLOR_1);	// clean previous
+		gr_draw_line(framebuffer1, w, h, line_x, 0, line_x, h-1, 0xFFFFFFFF);	// clean previous
+		gr_draw_line(framebuffer1, w, h, 0, line_y, w-1, line_y, 0xFFFFFFFF);	// clean previous
 
-		gr_draw_line(framebuffer,w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
-		gr_draw_line(framebuffer,w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
+		gr_draw_line(framebuffer1,w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
+		gr_draw_line(framebuffer1,w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
 
 		line_x += w / 20;
 		line_y += h / 20;
 
-		gr_draw_line(framebuffer, w, h, line_x, 0, line_x, h-1, LINE_COLOR_1);	// draw new
-		gr_draw_line(framebuffer, w, h, 0, line_y, w-1, line_y, LINE_COLOR_1);	// draw new
+		gr_draw_line(framebuffer1, w, h, line_x, 0, line_x, h-1, LINE_COLOR_1);	// draw new
+		gr_draw_line(framebuffer1, w, h, 0, line_y, w-1, line_y, LINE_COLOR_1);	// draw new
 
 		if (line_x > w) line_x = 0; 									//reset in the end
 		if (line_y > h) line_y = 0; 									//reset in the end
+	} 
 #endif
  		g2d_rot(g2d_rot_config); //rotate framebuffer
 		while(!g2d_rot_finish());
@@ -224,6 +224,6 @@ void display_task_exec(void)
 		while(!g2d_rot_finish());
 
 		de_commit();
-	//} 
+
 
 }
