@@ -15,7 +15,7 @@ timing_t timing = {
 	.pixclk = 54465000, //Hz
 	.lcd_w = 480,
 	.lcd_h = 1280,
-    .lcd_scale_w = 480,
+    .lcd_scale_w = 470,
     .lcd_scale_h = 1280,
 
 	.hbp = 150, //hsync back porch(pixel) + hsync plus width(pixel)

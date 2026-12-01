@@ -14,7 +14,7 @@ PLATFORM = devterm
 SOC = d1h
 LCD = lvds
 SD_IMAGE = image/$(PLATFORM)_sd_image.img
-SD_MOUNT = /dev/sdb
+SD_MOUNT = /dev/sdc
 BOOTLOADER_NAME = boot0_sdcard_sun20iw1p1.bin #changed to no dcache
 
 .DEFAULT_GOAL := all
@@ -253,7 +253,7 @@ sd: $(SD_IMAGE)
 
 sd-burn:
 	@echo SD BURN
-	$(CMD_PREFIX)dd if=$(SD_IMAGE) of=$(SD_MOUNT)
+	$(CMD_PREFIX)sudo dd if=$(SD_IMAGE) of=$(SD_MOUNT)
 
 sd-clean:
 	@echo REMOVE $(SD_IMAGE)

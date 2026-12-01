@@ -20,42 +20,32 @@ void main(void)
 	LOG_W("heap: creating mem pool @ %08x size %d\n", &__HeapBase, s);
 	mem_pool = tlsf_create_with_pool((void *)&__HeapBase, s);
 
-    display_task_init();	
-
-#if (LCD == LCD_LVDS)
-
     console_task_init();
     
     gui_init();
     
+    // after console_task_init() and gui_init(): it takes addresses of their framebuffers
+    display_task_init();
+
     console_task_inputs_init();
 
-    //usb_task_init();
-
-#endif
-
+    usb_task_init();
+    
     int i;
-
+    
     while(1)
     {
-
-#if (LCD == LCD_LVDS)        
-/*         if(i == 100)
-        {
-            run_command("doom");
-        }
-        i++; */
-
-        //usb_task_exec(); // usb work only when dcache not enabled 
+        usb_task_exec(); // usb work only when dcache not enabled 
                 
         console_render();    
         
         gui();
         
         console_command_handler(); 
-#endif
 
         display_task_exec();	
+        
+        if(i++ == 100) run_command("doom");
     }
 }
 

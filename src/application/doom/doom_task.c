@@ -107,7 +107,6 @@ char* doom_getenv_fnc(const char* var)
 void doom_exit_fnc(int code)
 {
     doom_run = 0;
-    //doom_inited = 0;
     de_pipe(1,0);
 }
 
@@ -177,19 +176,19 @@ extern void usb_task_exec(void);
 
 void doom_task_run(void)
 {
-    de_pipe(1,1);
     doom_run = 1;
     
     if(!doom_inited)
     {
-
         doom_task_init();
         g2d_rot_doom_config.src_fb = doom_framebuffer;
         doom_inited = 1;
-
     }
+    
+    de_pipe(1,1);
+    
     while(doom_run) 
-    {
+    {   
         usb_task_exec();
         doom_task_exec();
         g2d_rot(g2d_rot_doom_config);

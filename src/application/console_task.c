@@ -22,7 +22,6 @@
 #define FB_MULTIPLY 2
 
 extern tlsf_t mem_pool;
-extern uint8_t *framebuffer; 
 extern struct g2d_rot_t g2d_rot_config;
 extern timing_t LCD_get_param(void);
 
@@ -58,7 +57,7 @@ void console_task_init(void)
     row_num_max = row_num * FB_MULTIPLY;
 
     console_string_buf =  tlsf_malloc(mem_pool, STRING_BUFF_SIZE);
-    console_new_line_buf =  tlsf_malloc(mem_pool, NEW_LINE_BUFF_SIZE);
+    console_new_line_buf =  tlsf_malloc(mem_pool, NEW_LINE_BUFF_SIZE * sizeof(uint32_t));
 
     console_framebuffer =  tlsf_memalign(mem_pool, 16, w * h * 4 * FB_MULTIPLY);
     gr_fill(console_framebuffer, w, h * FB_MULTIPLY, BG_COLOR_1);
@@ -138,7 +137,7 @@ void console_clean_end_row(void)
 
 void console_string_buf_write(uint8_t ch)
 {
-    uint32_t * write_addr = fifo_get_write_addr(&console_string_buf_fifo);
+    uint8_t * write_addr = fifo_get_write_addr(&console_string_buf_fifo);
     *write_addr = ch;
     fifo_write_done(&console_string_buf_fifo);
 }
@@ -239,7 +238,7 @@ void gui_init(void)
 
 void gui(void)
 {
-    uint32_t gui_shift_x;
+    uint32_t gui_shift_x = 0;
     int num1,num2;
     char str_out1[20], str_out2[30];
 
@@ -329,7 +328,7 @@ void console_task_inputs_init(void)
 
 void keyboard_write(uint8_t ch)
 {
-    uint32_t * write_addr = fifo_get_write_addr(&keyboard_fifo);
+    uint8_t * write_addr = fifo_get_write_addr(&keyboard_fifo);
     *write_addr = ch;
     fifo_write_done(&keyboard_fifo);
 }
@@ -343,7 +342,7 @@ uint8_t keyboard_read(void)
 
 void joystick_write(uint8_t ch)
 {
-    uint32_t * write_addr = fifo_get_write_addr(&joystick_fifo);
+    uint8_t * write_addr = fifo_get_write_addr(&joystick_fifo);
     *write_addr = ch;
     fifo_write_done(&joystick_fifo);
 }

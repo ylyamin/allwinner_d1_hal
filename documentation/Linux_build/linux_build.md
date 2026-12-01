@@ -46,7 +46,7 @@ wget https://andreas.welcomes-you.com/media/files/licheerv-debian-rootfs_2022-03
 mkdir -p linux-build/arch/riscv/configs
 #cp licheerv_linux_defconfig linux-build/arch/riscv/configs/licheerv_defconfig
 
-git clone https://github.com/smaeul/linux sunxi-linux
+git clone -b d1/all https://github.com/smaeul/linux sunxi-linux
 cd sunxi-linux
 git checkout d1/all (b466df90d48fb7ef03f331e0c73c8012ac03a12e)
 cd ..
@@ -92,3 +92,9 @@ add  arch/riscv/configs/nezha_defconfig
  
  &dsi {
 ```
+
+
+
+Fallowing @sunxi-linux/CLAUDE.md Stady MIPI DSI LCD driver in Linux kernel repo `sunxi-linux` and convert to bare-metal implementation in `src`.
+
+I need refactor  @allwinner_d1_hal/src/awh_lib/mipi_dsi.c to change #define PANEL_* to info from src/drivers/icn9707_480x1280.c timing structure
