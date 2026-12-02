@@ -31,13 +31,23 @@ void logo(void)
 	char * platform = "NA";
 	char * lcd = "NA";
 
-	if (SOC == SOC_D1H) soc = "D1H";
-	if (SOC == SOC_D1S) soc = "D1s";
-	if (PLATFORM == PLATFORM_SIPEED)  platform = "Sipeed Lichee RV";
-	if (PLATFORM == PLATFORM_DEVTERM) platform = "ClockworkPi Devterm R-01";
-	if (LCD == LCD_LVDS) lcd = "LVDS";
-	if (LCD == LCD_MIPI) lcd = "MIPI DSI";
-	if (LCD == LCD_RGB)  lcd = "RGB";
+#if defined(CONFIG_SOC_D1H)
+	soc = "D1H";
+#elif defined(CONFIG_SOC_D1S)
+	soc = "D1s";
+#endif
+#if defined(CONFIG_PLATFORM_SIPEED)
+	platform = "Sipeed Lichee RV";
+#elif defined(CONFIG_PLATFORM_DEVTERM)
+	platform = "ClockworkPi Devterm R-01";
+#endif
+#if defined(CONFIG_LCD_LVDS)
+	lcd = "LVDS";
+#elif defined(CONFIG_LCD_MIPI)
+	lcd = "MIPI DSI";
+#elif defined(CONFIG_LCD_RGB)
+	lcd = "RGB";
+#endif
 
 	LOG_I("	\\ | /");
 	LOG_I("	- Allwinner D1 HAL [ver: %s]",VERSION_GIT);

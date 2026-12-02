@@ -14,17 +14,10 @@ SRC +=	$(SRC_DIR)/awh_lib/log.c
 SRC +=	$(SRC_DIR)/awh_lib/thermal.c
 #SRC +=	$(SRC_DIR)/awh_lib/timer.c
 
-ifeq ($(LCD_D),l)
-SRC +=	$(SRC_DIR)/awh_lib/tcon_lcd_lvds.c
-
-else ifeq ($(LCD_D),m)
-SRC +=	$(SRC_DIR)/awh_lib/mipi_dsi.c
-SRC +=	$(SRC_DIR)/awh_lib/tcon_lcd_dsi.c
-
-else ifeq ($(LCD_D),r)
-SRC +=	$(SRC_DIR)/awh_lib/tcon_lcd_rgb.c
-
-endif
+SRC-$(CONFIG_LCD_LVDS) +=	$(SRC_DIR)/awh_lib/tcon_lcd_lvds.c
+SRC-$(CONFIG_LCD_MIPI) +=	$(SRC_DIR)/awh_lib/mipi_dsi.c
+SRC-$(CONFIG_LCD_MIPI) +=	$(SRC_DIR)/awh_lib/tcon_lcd_dsi.c
+SRC-$(CONFIG_LCD_RGB)  +=	$(SRC_DIR)/awh_lib/tcon_lcd_rgb.c
 
 SRC +=	$(SRC_DIR)/awh_lib/twi.c
 SRC +=	$(SRC_DIR)/awh_lib/uart.c

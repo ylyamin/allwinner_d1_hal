@@ -10,61 +10,29 @@ DEBUGGER_INSTALL_DIR ?= $(shell pwd)/debugger
 TARGET_NAME = allwinner_d1_hal
 BUILD_DIR = build
 SRC_DIR = src
-PLATFORM = devterm
-SOC = d1h
-LCD = lvds
-SD_IMAGE = image/$(PLATFORM)_sd_image.img
 SD_MOUNT = /dev/sdc
-BOOTLOADER_NAME = boot0_sdcard_sun20iw1p1.bin #changed to no dcache
 
 .DEFAULT_GOAL := all
 
-# SoC: d1h or d1s
-SOC_D = h
-ifeq ("$(origin soc)", "command line")
-	ifeq ("$(soc)","d1h")
-		SOC = d1h
-		SOC_D = h
-		BOOTLOADER_NAME = boot0_sdcard_sun20iw1p1.bin
-	endif
+# Board configuration (Linux-like): CONFIG_xxx=y in src/config.mk,
+# exported to C code as $(BUILD_DIR)/autoconf.h (#define CONFIG_xxx 1)
+CONFIG_MK  = $(SRC_DIR)/config.mk
+AUTOCONF_H = $(BUILD_DIR)/autoconf.h
+include $(CONFIG_MK)
 
-	ifeq ("$(soc)","d1s")
-		SOC = d1s
-		SOC_D = s
-		BOOTLOADER_NAME = boot0_sdcard_sun20iw1p1_d1s.bin
-	endif
+# All CONFIG_xxx variables set to y
+AUTOCONF_DEFS := $(sort $(foreach v,$(filter CONFIG_%,$(.VARIABLES)),$(if $(filter y,$($(v))),$(v))))
+
+ifeq ($(CONFIG_PLATFORM_DEVTERM),y)
+SD_IMAGE = image/devterm_sd_image.img
+else
+SD_IMAGE = image/sipeed_sd_image.img
 endif
 
-# Platform: devterm or sipeed
-
-PLATFORM_D = d
-ifeq ("$(origin platform)", "command line")
-	ifeq ("$(platform)","sipeed")
-		PLATFORM = sipeed
-		PLATFORM_D = s
-	endif
-
-	ifeq ("$(platform)","devterm")
-		PLATFORM = devterm
-		PLATFORM_D = d
-	endif
-endif
-
-# LCD: lvds or mipi or rgb
-LCD_D = m
-ifeq ("$(origin lcd)", "command line")
-	ifeq ("$(lcd)","lvds")
-		LCD = lvds
-		LCD_D = l
-	endif
-	ifeq ("$(lcd)","mipi")
-		LCD = mipi
-		LCD_D = m
-	endif
-	ifeq ("$(lcd)","rgb")
-		LCD = rgb
-		LCD_D = r
-	endif
+ifeq ($(CONFIG_SOC_D1S),y)
+BOOTLOADER_NAME = boot0_sdcard_sun20iw1p1_d1s.bin
+else
+BOOTLOADER_NAME = boot0_sdcard_sun20iw1p1.bin #changed to no dcache
 endif
 
 # Check if verbosity is ON (v=1) for build process
@@ -79,6 +47,7 @@ endif
 SRC +=	$(SRC_DIR)/board_start.c
 SRC +=	$(SRC_DIR)/board_start.s
 INC +=	$(SRC_DIR)
+INC +=	$(BUILD_DIR)
 
 include $(SRC_DIR)/application/Makefile
 include $(SRC_DIR)/components/Makefile
@@ -86,6 +55,9 @@ include $(SRC_DIR)/drivers/Makefile
 include $(SRC_DIR)/awh_f133/Makefile
 include $(SRC_DIR)/awh_lib/Makefile
 include $(SRC_DIR)/external/Makefile
+
+# Conditional sources: SRC-$(CONFIG_xxx) += file.c
+SRC +=	$(SRC-y)
 
 #Toolcahin
 XFEL_DIR = $(TOOLCHAIN_INSTALL_DIR)/xfel
@@ -168,7 +140,7 @@ SIZE = ${CROSS_COMPILE}size
 #DEVICE = -march=rv64imafdc -mabi=lp64 -mcmodel=medany
 DEVICE = -march=rv64imafd_zicsr -mabi=lp64d -mcmodel=medany
 
-VARS   = -D VERSION_GIT=\"$(VERSION_GIT)\" -D SOC="'$(SOC_D)'" -D PLATFORM="'$(PLATFORM_D)'" -D LCD="'$(LCD_D)'"
+VARS   = -D VERSION_GIT=\"$(VERSION_GIT)\"
 CFLAGS = $(DEVICE) -fno-stack-protector -fno-common -ffunction-sections -fdata-sections -fstrict-volatile-bitfields -fdiagnostics-color=always -Wno-cpp -Wno-int-conversion $(VARS) 
 AFLAGS = $(DEVICE) -x assembler-with-cpp $(VARS)																					
 LFLAGS = $(DEVICE) -Wl,--gc-sections,--cref,-Map=$(BUILD_DIR)/$(TARGET_NAME).map,--print-memory-usage -nostartfiles -T $(SRC_DIR)/link.ld -static $(VARS) 
@@ -194,23 +166,29 @@ INC_FLAGS += -MMD -MP
 
 # Targets
 
-$(BUILD_DIR)/%.c.o: %.c
+$(AUTOCONF_H): $(CONFIG_MK)
+	@echo GEN $@
+	$(CMD_PREFIX)mkdir -p $(dir $@)
+	$(CMD_PREFIX)printf '%s\n' '/* Generated from $(CONFIG_MK), do not edit */' \
+		$(foreach v,$(AUTOCONF_DEFS),'#define $(v) 1') > $@
+
+$(BUILD_DIR)/%.c.o: %.c | $(AUTOCONF_H)
 	@echo CC $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
 	$(CMD_PREFIX)$(CC) $(INC_FLAGS) $(CFLAGS) -c $< -o $@ 
 
-$(BUILD_DIR)/%.s.o: %.s
+$(BUILD_DIR)/%.s.o: %.s | $(AUTOCONF_H)
 	@echo AS $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
 	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(AFLAGS) -c  $< -o $@
 
-$(BUILD_DIR)/%.S.o: %.S
+$(BUILD_DIR)/%.S.o: %.S | $(AUTOCONF_H)
 	@echo AS $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
 	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(AFLAGS) -c  $< -o $@
 
 $(BUILD_DIR)/$(TARGET_NAME).bin: $(OBJS)
-	@echo SOC:$(SOC) PLATFORM:$(PLATFORM) LCD:$(LCD)
+	@echo CONFIG: $(AUTOCONF_DEFS)
 	@echo LD $(BUILD_DIR)/$(TARGET_NAME).elf
 	$(CMD_PREFIX)${LD} -o $(BUILD_DIR)/$(TARGET_NAME).elf ${LFLAGS} $(OBJS)
 	$(CMD_PREFIX)${OBJCOPY} -O binary -S $(BUILD_DIR)/$(TARGET_NAME).elf $(BUILD_DIR)/$(TARGET_NAME).bin

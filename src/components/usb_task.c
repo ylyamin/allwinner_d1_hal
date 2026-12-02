@@ -9,7 +9,7 @@
 void usb_task_init(void)
 {
 	LOG_D("usb_task_init");
-#if (PLATFORM == PLATFORM_DEVTERM)
+#if defined(CONFIG_PLATFORM_DEVTERM)
 	axp_USB_control(TWI0,1);
 #endif
 	usb_hw_init();

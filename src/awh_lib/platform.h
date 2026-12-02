@@ -4,26 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <allwnr_f133.h>
-
-#define SOC_D1H 'h'
-#define SOC_D1S 's'
-#define PLATFORM_SIPEED     's'
-#define PLATFORM_DEVTERM    'd'
-#define LCD_LVDS 'l'
-#define LCD_MIPI 'm'
-#define LCD_RGB  'r'
-
-#ifndef SOC
-#define SOC SOC_D1H
-#endif
-
-#ifndef PLATFORM
-#define PLATFORM PLATFORM_DEVTERM
-#endif
-
-#ifndef LCD
-#define LCD LCD_LVDS
-#endif
+#include <config.h>
 
 #ifndef VERSION_GIT
 #define VERSION_GIT "NA"
