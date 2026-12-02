@@ -145,15 +145,9 @@ DEVICE = -march=rv64imafd_zicsr -mabi=lp64d -mcmodel=medany
 VARS   = -D VERSION_GIT=\"$(VERSION_GIT)\"
 CFLAGS = $(DEVICE) -fno-stack-protector -fno-common -ffunction-sections -fdata-sections -fstrict-volatile-bitfields -fdiagnostics-color=always -Wno-cpp -Wno-int-conversion $(VARS) 
 AFLAGS = $(DEVICE) -x assembler-with-cpp $(VARS)																					
-LFLAGS = $(DEVICE) -Wl,--gc-sections,--cref,-Map=$(BUILD_DIR)/$(TARGET_NAME).map,--print-memory-usage -nostartfiles -T $(SRC_DIR)/link.ld -static $(VARS) 
-
-# -ffreestanding -std=gnu99 
-# -mstrict-align
-# -gc-sections 
-# -lgcc
-# --specs=nano.specs -fno-common -fno-builtin
-# -nostartfiles 
-# -nostdlib
+# No libc, no libgcc: -nostdlib drops crt*, libc, libgloss and libgcc.
+# Missing helpers (str*, mem*) live in src/awh_f133/
+LFLAGS = $(DEVICE) -Wl,--gc-sections,--cref,-Map=$(BUILD_DIR)/$(TARGET_NAME).map,--print-memory-usage -nostdlib -T $(SRC_DIR)/link.ld -static $(VARS)
 
 #CFLAGS +=  -O0 -ggdb
 #AFLAGS +=  -ggdb

@@ -203,5 +203,15 @@ clear_bss_loop:
 clear_bss_loop_end:
     bltu    t0, t1, clear_bss_loop
 
+    /* Clear .ramnc (USB DMA buffers, NOLOAD) */
+    la      t0, __ramnc_start__
+    la      t1, __ramnc_end__
+    j       clear_ramnc_loop_end
+clear_ramnc_loop:
+    sd      zero, 0(t0)
+    addi    t0, t0, 8
+clear_ramnc_loop_end:
+    bltu    t0, t1, clear_ramnc_loop
+
 	//fill0_fp64		/* set all floating registers to zero */
 	call board_start
