@@ -40,6 +40,8 @@ void logo(void)
 	platform = "Sipeed Lichee RV";
 #elif defined(CONFIG_PLATFORM_DEVTERM)
 	platform = "ClockworkPi Devterm R-01";
+#elif defined(CONFIG_PLATFORM_UCONSOLE)
+	platform = "ClockworkPi uConsole R-01";
 #endif
 #if defined(CONFIG_LCD_LVDS)
 	lcd = "LVDS";

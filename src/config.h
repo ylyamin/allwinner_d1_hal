@@ -19,8 +19,9 @@
 #endif
 
 /* Platform (select one): DEVTERM | SIPEED */
-#if !defined(CONFIG_PLATFORM_DEVTERM) && !defined(CONFIG_PLATFORM_SIPEED)
+#if !defined(CONFIG_PLATFORM_DEVTERM) && !defined(CONFIG_PLATFORM_UCONSOLE) && !defined(CONFIG_PLATFORM_SIPEED)
 #define CONFIG_PLATFORM_DEVTERM 1
+//#define CONFIG_PLATFORM_UCONSOLE 1
 //#define CONFIG_PLATFORM_SIPEED 1
 #endif
 
