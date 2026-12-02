@@ -154,15 +154,15 @@ void LCD_panel_init(void)
 
     /*power on*/
     axp_LCD_control(TWI0,1);
-    delay_ms(140);
+    delay_ms(10);
 
     /*T2 reset*/
     panel_rst_0;
-    delay_ms(10);
+    delay_ms(50);
 
     /*T3 release reset*/
     panel_rst_1;
-    delay_ms(120);
+    delay_ms(200);
 
     /*init sequence, sleep out, display on*/
     panel_init();

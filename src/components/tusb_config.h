@@ -32,7 +32,7 @@
 // HOST CONFIGURATION
 //--------------------------------------------------------------------
 
-#if defined(CONFIG_PLATFORM_DEVTERM)
+#if defined(CONFIG_PLATFORM_DEVTERM) || defined(CONFIG_PLATFORM_UCONSOLE)
 
 #define TUP_USBIP_EHCI 1
 

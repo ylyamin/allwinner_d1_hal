@@ -25,6 +25,8 @@ AUTOCONF_DEFS := $(sort $(foreach v,$(filter CONFIG_%,$(.VARIABLES)),$(if $(filt
 
 ifeq ($(CONFIG_PLATFORM_DEVTERM),y)
 SD_IMAGE = image/devterm_sd_image.img
+else ifeq ($(CONFIG_PLATFORM_UCONSOLE),y)
+SD_IMAGE = image/uconsole_sd_image.img
 else
 SD_IMAGE = image/sipeed_sd_image.img
 endif

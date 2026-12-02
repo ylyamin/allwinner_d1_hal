@@ -98,7 +98,7 @@ make submodules
 Board configuration is selected in [src/config.mk](src/config.mk), one option per group (Linux-like `CONFIG_xxx=y`, exported to C as `build/autoconf.h`):
 ```make
 CONFIG_SOC_D1H=y            # CONFIG_SOC_D1H | CONFIG_SOC_D1S
-CONFIG_PLATFORM_DEVTERM=y   # CONFIG_PLATFORM_DEVTERM | CONFIG_PLATFORM_SIPEED
+CONFIG_PLATFORM_DEVTERM=y   # CONFIG_PLATFORM_DEVTERM | CONFIG_PLATFORM_UCONSOLE | CONFIG_PLATFORM_SIPEED
 CONFIG_LCD_MIPI=y           # CONFIG_LCD_LVDS | CONFIG_LCD_MIPI | CONFIG_LCD_RGB
 ```
 Options can also be overridden from the command line, e.g. `make CONFIG_LCD_MIPI= CONFIG_LCD_RGB=y`.
