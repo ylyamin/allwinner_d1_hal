@@ -95,17 +95,18 @@ Clone all needed libs
 make submodules
 ```
 
-Compile firmware ('D1H' SoC and 'Sipeed Lichee RV' platform by default)
+Board configuration is selected in [src/config.mk](src/config.mk), one option per group (Linux-like `CONFIG_xxx=y`, exported to C as `build/autoconf.h`):
+```make
+CONFIG_SOC_D1H=y            # CONFIG_SOC_D1H | CONFIG_SOC_D1S
+CONFIG_PLATFORM_DEVTERM=y   # CONFIG_PLATFORM_DEVTERM | CONFIG_PLATFORM_SIPEED
+CONFIG_LCD_MIPI=y           # CONFIG_LCD_LVDS | CONFIG_LCD_MIPI | CONFIG_LCD_RGB
+```
+Options can also be overridden from the command line, e.g. `make CONFIG_LCD_MIPI= CONFIG_LCD_RGB=y`.
+
+Compile firmware
 ```sh
 make
 ```
-
-Compile firmware for specific platform ClockworkPi Devterm R-01 platform
-```sh
-make soc=d1h platform=devterm
-```
-**soc** could be: d1h, d1s <br>
-**platform** could be: sipeed, devterm
 
 Clean all objects
 ```sh
@@ -119,14 +120,9 @@ make flash
 
 ## Build SD card image
 
-To create SD card image in [image](image) folder:
+To create SD card image in [image](image) folder (for platform selected in [src/config.mk](src/config.mk)):
 ```sh
 make sd
-```
-
-To create SD card image for ClockworkPi Devterm platform
-```sh
-make sd platform=devterm
 ```
 
 For flash to SD card:

@@ -32,11 +32,11 @@
 // HOST CONFIGURATION
 //--------------------------------------------------------------------
 
-#if (PLATFORM == PLATFORM_DEVTERM)
+#if defined(CONFIG_PLATFORM_DEVTERM)
 
 #define TUP_USBIP_EHCI 1
 
-#elif (PLATFORM == PLATFORM_SIPEED)
+#elif defined(CONFIG_PLATFORM_SIPEED)
 
 #define TUP_USBIP_OHCI 1
 
