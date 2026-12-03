@@ -20,9 +20,12 @@ Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t11
 - [Sipeed Lichee RV + Dock](https://wiki.sipeed.com/hardware/en/lichee/RV/Dock.html)
 
 # Installation
-In repository exist pre-builded images for SD card in folder [image](image), need to flash it to SD card and install to device.
-- For ClockworkPi DevTerm R01 board please use [image/sd_image_devterm.img](image/sd_image_devterm.img)
-- For Sipeed Lichee RV board please use [image/sd_image_lichee.img](image/sd_image_lichee.img)
+Pre-built SD card images are published in [Releases](https://github.com/ylyamin/allwinner_d1_hal/releases), need to flash it to SD card and install to device:
+- ClockworkPi DevTerm R01: [devterm_sd_image.img](https://github.com/ylyamin/allwinner_d1_hal/releases/latest/download/devterm_sd_image.img)
+- ClockworkPi uConsole R01: [uconsole_sd_image.img](https://github.com/ylyamin/allwinner_d1_hal/releases/latest/download/uconsole_sd_image.img)
+- Sipeed Lichee RV: [sipeed_sd_image.img](https://github.com/ylyamin/allwinner_d1_hal/releases/latest/download/sipeed_sd_image.img)
+
+Or build it yourself with `make sd` (image is written to folder `image`, selected by `CONFIG_PLATFORM_*` in `src/config.mk`).
 
 ## Windows
 Could use https://etcher.balena.io/#download-etcher for flash image to SD card.
@@ -188,4 +191,5 @@ https://whycan.com/t_11784.html <br>
 - LCD output double buffered
 - FreeRTOS ?
 - PNG
+- clean errors
 - Changelog

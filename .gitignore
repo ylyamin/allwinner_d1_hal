@@ -3,3 +3,4 @@ backup
 build
 toolchain
 debugger
+image/*.img
