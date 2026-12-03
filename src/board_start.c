@@ -9,6 +9,7 @@
 #include <uart.h>
 #include <irq.h>
 #include <twi.h>
+#include <cache.h>
 
 extern uint32_t __bss_start__;
 extern uint32_t __bss_end__;

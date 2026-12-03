@@ -35,7 +35,7 @@ void main(void)
     
     while(1)
     {
-        usb_task_exec(); // usb work only when dcache not enabled 
+        usb_task_exec(); // runs with dcache off, see usb_task.c
                 
         console_render();    
         
