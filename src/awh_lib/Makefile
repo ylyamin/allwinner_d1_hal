@@ -1,4 +1,4 @@
-#SRC +=	$(SRC_DIR)/awh_lib/cache-c906.c
+SRC-$(CONFIG_USE_DCACHE) +=	$(SRC_DIR)/awh_lib/cache-c906.c
 SRC +=	$(SRC_DIR)/awh_lib/ccu.c
 SRC +=	$(SRC_DIR)/awh_lib/de.c
 SRC +=	$(SRC_DIR)/awh_lib/de_scaler_table.c

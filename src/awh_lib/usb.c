@@ -5,6 +5,7 @@
 #include "portable/ehci/ehci_api.h"
 #include <log.h>
 #include <irq.h>
+#include <cache.h>
 
 #define EHCI0_BASE (0x04101000)
 #define EHCI1_BASE (0x04200000)
@@ -49,9 +50,13 @@ void usb_hw_init(void)
 #endif
 }
 
+/* EHCI/OHCI share descriptors and buffers with the CPU and the tinyusb
+ * port does no cache maintenance: run USB code with D-cache off */
 void usb_int_handler(void)
 {
+	unsigned long dc = dcache_disable();
 	tuh_int_handler(0,0);
+	dcache_restore(dc);
 }
 
 #ifdef TUP_USBIP_EHCI

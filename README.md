@@ -16,7 +16,8 @@ Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t11
 - UART output is blocking 
 
 ## Executed at hardware such as:
-- ClockworkPi DevTerm R01
+- [ClockworkPi DevTerm R-01](https://www.clockworkpi.com/home-devterm)
+- [ClockworkPi uConsole R-01](https://www.clockworkpi.com/uconsole)
 - [Sipeed Lichee RV + Dock](https://wiki.sipeed.com/hardware/en/lichee/RV/Dock.html)
 
 # Installation
