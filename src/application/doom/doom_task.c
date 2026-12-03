@@ -1,6 +1,5 @@
 #include <platform.h>
 #include <log.h>
-#include <doom1_wad.h>
 #include <tlsf.h>
 #include <string.h>
 #include <ccu.h>
@@ -37,7 +36,9 @@ void doom_free_fnc(void* ptr)
 	tlsf_free(mem_pool, ptr);
 }
 
-//xxd -i doom1.wad > doom1_wad.h
+/* doom1.wad embedded by doom1_wad.S */
+extern const unsigned char doom1_wad[];
+extern const unsigned int  doom1_wad_len;
 
 int file_counter = 0;
 
@@ -46,7 +47,7 @@ void* doom_open_fnc(const char* filename, const char* mode)
     if(strcmp(filename,"/home/doom1.wad") == 0)
     {
         file_counter = 0;
-        return &doom1_wad;
+        return (void *)doom1_wad;
     }     
     else
         return 0;
