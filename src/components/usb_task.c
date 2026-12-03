@@ -23,6 +23,10 @@ void usb_task_init(void)
 
 void usb_task_exec(void)
 {
+	/* Nothing queued by the ISR: skip, keep the cache warm */
+	if (!tuh_task_event_ready())
+		return;
+
 	unsigned long dc = dcache_disable();
 	tuh_task();
 	dcache_restore(dc);

@@ -22,7 +22,17 @@
 #define MHCR_DE         (1UL << 1)    /* D-cache enable */
 #define MSTATUS_MIE     (1UL << 3)
 
+#define L1_DCACHE_SIZE  (32 * 1024)
+
+/* Range larger than the cache: one pass over all 512 lines is cheaper
+ * than one op per 64 bytes of range. ciall also serves invalidate:
+ * writing back other dirty lines is harmless. */
 #define DCACHE_RANGE_OP(insn, addr, size) do {                        \
+	if ((size) >= L1_DCACHE_SIZE) {                                    \
+		__asm__ volatile(".long 0x0030000b\n .long 0x0190000b"         \
+			::: "memory");                                             \
+		break;                                                         \
+	}                                                                  \
 	unsigned long a = (unsigned long)(addr) & ~(L1_CACHE_BYTES - 1UL); \
 	unsigned long e = (unsigned long)(addr) + (size);                  \
 	for (; a < e; a += L1_CACHE_BYTES)                                 \

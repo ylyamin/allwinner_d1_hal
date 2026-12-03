@@ -95,8 +95,9 @@ int doom_eof_fnc(void* handle)
 
 void doom_gettime_fnc(int* sec, int* usec)
 {
-    *sec =  (int)(get_time_ms() / 1000);
-    *usec = (int) get_time_us();
+    unsigned long us = get_time_us();
+    *sec  = (int)(us / 1000000);
+    *usec = (int)(us % 1000000);   /* fraction of the second only */
 }
 
 char* doom_getenv_fnc(const char* var) 
@@ -131,7 +132,11 @@ void doom_task_init(void)
 
 uint8_t key, previous_key, frame_cnt;
 
-void doom_task_exec(void)
+extern int I_GetTime(void);   /* Doom time in tics, TICRATE = 35 per second */
+static int last_tic;
+
+/* Returns 1 if Doom advanced (new frame to show), 0 if no tic was due yet */
+int doom_task_exec(void)
 {
 
     if(fifo_empty(&keyboard_fifo) != 1)
@@ -153,23 +158,29 @@ void doom_task_exec(void)
         ( joystick_out.bit.y_down )  ? doom_key_down(DOOM_KEY_DOWN_ARROW ) : doom_key_up(DOOM_KEY_DOWN_ARROW );
     }
 
-    uint64_t frame_start = get_time_ms();
+    /* Game logic at a fixed 35 tics/s: run every tic that is due
+     * (catches up if a frame took longer than one tic) */
+    int now = I_GetTime();
+    if (now == last_tic)
+        return 0;
 
-    doom_force_update();
-
-    uint64_t frame_stop = get_time_ms();
-
-    if (previous_key && (++frame_cnt == 2))
+    while (last_tic != now)
     {
-        doom_key_up(previous_key);
-        frame_cnt = 0;
+        doom_force_update();
+        last_tic++;
+
+        /* Keyboard sends press only: release the key after 2 tics */
+        if (previous_key && (++frame_cnt == 2))
+        {
+            doom_key_up(previous_key);
+            frame_cnt = 0;
+        }
+        previous_key = key;
     }
-    previous_key = key;
 
     //doom_button_up(doom_button_t button);
     //doom_mouse_move(int delta_x, int delta_y);
-    
-    //LOG_D("FPS: %d", 1000 / (frame_stop - frame_start));
+    return 1;
 }
 
 extern void usb_task_exec(void);
@@ -186,12 +197,16 @@ void doom_task_run(void)
     }
     
     de_pipe(1,1);
-    
-    while(doom_run) 
+
+    last_tic = I_GetTime();   /* no catch-up burst for time spent in init / outside Doom */
+
+    while(doom_run)
     {   
         usb_task_exec();
-        doom_task_exec();
-        g2d_rot(g2d_rot_doom_config);
-        while(!g2d_rot_finish());
+        if (doom_task_exec())   /* redraw only when Doom advanced */
+        {
+            g2d_rot(g2d_rot_doom_config);
+            while(!g2d_rot_finish());
+        }
     }
 }
