@@ -28,3 +28,7 @@ CONFIG_LCD_MIPI=y
 # CONFIG_USE_PMP=y
 # CONFIG_USE_MMU=y
 CONFIG_USE_TWI=y
+
+# Build without libc / libgcc / toolchain headers (-nostdlib -nostdinc):
+# headers from src/libc/include, own str* in awh_f133/string_sunxi.c
+CONFIG_NO_LIBC=y

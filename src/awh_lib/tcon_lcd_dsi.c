@@ -1,5 +1,4 @@
 #include "platform.h"
-#include <stdio.h>
 #include "ccu.h"
 #include "gpio.h"
 #include "uart.h"

@@ -3,7 +3,6 @@
 #include <doom1_wad.h>
 #include <tlsf.h>
 #include <string.h>
-#include <stdio.h>
 #include <ccu.h>
 #include <de.h>
 #include <console_task.h>

@@ -1,23 +1,22 @@
 # Overview
 
 HAL (Hardware Abstraction Layer) for [Allwinner D1H](https://d1.docs.aw-ol.com/en/)/D1s/F133 RISC-V SOC.<br>
-Is minimal bare-metal library could be used to run own OS or whatever. A dependency-free, register-level C library.<br>
-Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t113) and @ua1arn [hftrx](https://github.com/ua1arn/hftrx) projects.
+Is minimal bare-metal library could be used to run own OS or whatever. A dependency-free no libc, no libgcc, register-level C library.<br>
+Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t113), [p-boot](https://github.com/davidwed/p-boot) and [hftrx](https://github.com/ua1arn/hftrx) projects.
 
 ## Features
 - You can play DOOM on this!
 ![Lichee_RV_doom](documentation/Pics/Lichee_RV_doom.jpg)
-- Working graphics with LCD RGB 4.3 inch (043026-N6(ML) ST7701S SPI)
+- Working graphics with LCD MIPI DSI/LVDS/RGB
 - USB Host with support USB 2.0/1.0 Keyboard, Mouse
 - TWI (I2C) supported AXP228 Power management chip
 - UART, GPIO
 
 ## Details
-- LCD MIPI/LVDS not work yet (6.86 inch icnl9707)
-- USB not work from SD card image, from xfel work ok
 - UART output is blocking 
 
 ## Executed at hardware such as:
+- ClockworkPi DevTerm R01
 - [Sipeed Lichee RV + Dock](https://wiki.sipeed.com/hardware/en/lichee/RV/Dock.html)
 
 # Installation
@@ -180,17 +179,13 @@ https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
 https://whycan.com/t_11784.html <br>
 
 ## TODO:
-- LCD mipi (take dsi driver from Linux or RTT)
-- USB not work from SD card image
+- dcache
+- SD support
+- Own bootloader
+- Audio
 - Do as library and external main function
 - ehci/ohci auto switch
 - LCD output double buffered
-- MMU
-- No libc ?
-- simple linker script ?
 - FreeRTOS ?
-- Own bootloader
+- PNG
 - Changelog
-- Kbuild ? obj-y ?
-- Common for T113 ?
-- spi-nand ?
