@@ -18,8 +18,9 @@ extern void LCD_panel_init(void);
 extern tlsf_t mem_pool;
 extern uint8_t *console_framebuffer; 
 extern uint8_t *gui_framebuffer; 
+#ifdef CONFIG_USE_DOOM
 extern uint32_t *doom_framebuffer;
-
+#endif
 uint8_t *framebuffer1; 
 uint8_t *framebuffer2; 
 uint8_t *framebuffer3; 
@@ -157,8 +158,10 @@ void display_task_init(void)
 
 	g2d_rot(g2d_rot_config); //rotate framebuffer - after rotation vertical lines gone ?
 	while(!g2d_rot_finish());
-
+	
+#ifdef CONFIG_USE_DOOM
     g2d_rot_doom_config.src_fb = doom_framebuffer;
+#endif
     g2d_rot_doom_config.dst_fb = framebuffer2;
     g2d_rot_doom_config.src_w = 320;
     g2d_rot_doom_config.src_h = 200;
