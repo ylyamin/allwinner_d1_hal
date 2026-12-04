@@ -28,11 +28,6 @@ CONFIG_USE_DCACHE=y
 # CONFIG_USE_PMP=y
 # CONFIG_USE_MMU=y
 CONFIG_USE_TWI=y
-# SD card driver (awh_lib/smhc.c) + console command "sd"
 CONFIG_USE_SMHC=y
-# Doom game (puredoom + doom1.wad, ~4 MB) + console command "doom", auto-starts
-CONFIG_USE_DOOM=n
-
-# Build without libc / libgcc / toolchain headers (-nostdlib -nostdinc):
-# headers from src/libc/include, own str* in awh_f133/string_sunxi.c
+CONFIG_USE_DOOM=y
 CONFIG_NO_LIBC=y

@@ -267,6 +267,9 @@ static void ccu_perip_pll_set(void)
 
 	// Lock disable - needed ?
 	CCU->PLL_PERI_CTRL_REG &= ~(1 << 29);
+
+	// real PLL_PERI(1x) frequency (600 MHz), used by smhc clock divider
+	ccu_clk_perip_x1 = ccu_perip_x1_to_clk();
 }
 
 uint32_t ccu_video0_x4_to_clk(void)
@@ -422,7 +425,7 @@ static void ccu_clk_apb0_set(int hosc)
 
 void ccu_init(void)
 {
-	ccu_cpu_pll_set(42);
+	ccu_cpu_pll_set(42);   /* 42 * 24 = 1008 MHz */
 
 	//ccu_clk_ahb_set(1);
 	//ccu_clk_apb0_set(1);

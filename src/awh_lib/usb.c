@@ -50,13 +50,30 @@ void usb_hw_init(void)
 #endif
 }
 
-/* EHCI/OHCI share descriptors and buffers with the CPU and the tinyusb
- * port does no cache maintenance: run USB code with D-cache off */
+/* D-cache maintenance for the USB controller (EHCI or OHCI port calls these
+ * around every descriptor/buffer the controller reads or writes; strong
+ * versions of the weak no-ops in ehci.c / ohci.c) */
+bool hcd_dcache_clean(void const *addr, uint32_t size)
+{
+	dcache_clean((void *)addr, size);
+	return true;
+}
+
+bool hcd_dcache_invalidate(void const *addr, uint32_t size)
+{
+	dcache_invalidate((void *)addr, size);
+	return true;
+}
+
+bool hcd_dcache_clean_invalidate(void const *addr, uint32_t size)
+{
+	dcache_flush((void *)addr, size);
+	return true;
+}
+
 void usb_int_handler(void)
 {
-	unsigned long dc = dcache_disable();
 	tuh_int_handler(0,0);
-	dcache_restore(dc);
 }
 
 #ifdef TUP_USBIP_EHCI

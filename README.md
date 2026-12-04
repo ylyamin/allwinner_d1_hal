@@ -183,8 +183,6 @@ https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
 https://whycan.com/t_11784.html <br>
 
 ## TODO:
-- SD support
-- Own bootloader
 - Audio
 - Do as library and external main function
 - ehci/ohci auto switch
@@ -193,3 +191,4 @@ https://whycan.com/t_11784.html <br>
 - PNG
 - clean errors
 - Changelog
+- figure out license

@@ -46,6 +46,9 @@ SECTIONS
 		*(.data .data.* .sdata .sdata.*)
 	} > RAM
 
+	/* bytes the bootloader has to load (image header in board_start.s) */
+	__image_size = . - ORIGIN(RAM);
+
 	.bss (NOLOAD) : ALIGN(64)
 	{
 		__bss_start__ = .;

@@ -69,9 +69,16 @@ static struct gpio_t smhc_gpio[] = {
 	{ .gpio = GPIOF, .pin = 0x3f,  .mode = GPIO_MODE_FNC2,  .pupd = GPIO_PUPD_UP, .drv = GPIO_DRV_3 }, /* PF0-PF5 */
 };
 
+enum smhc_card_t {
+	SMHC_CARD_NONE = 0,
+	SMHC_CARD_SDSC,     /* <= 2 GB, byte addressed */
+	SMHC_CARD_SDHC,     /* SDHC/SDXC, block addressed */
+};
+
 static enum smhc_card_t card_type;
 static uint32_t card_rca;
 static uint32_t card_sectors;
+static uint32_t card_freq;      /* requested card clock, Hz */
 static uint32_t resp[4];
 static uint8_t  buf64[64] __attribute__((aligned(4)));
 
@@ -126,7 +133,7 @@ static int smhc_clock_set(uint32_t freq)
 	SMHC0->SMHC_CLKDIV |= BV(16);                    /* card clock on */
 	if (smhc_clock_update()) return SMHC_ERR;
 
-	LOG_D("smhc: clock %u Hz (src %u / %u)", src_clk / (2 * div), src_clk, 2 * div);
+	card_freq = freq;
 	return SMHC_OK;
 }
 
@@ -195,8 +202,6 @@ static int smhc_cmd(uint32_t idx, uint32_t arg, uint32_t rtype,
 	}
 
 	if (ret != SMHC_OK) {
-		if (idx != 8 && idx != 55)   /* expected to fail on some cards during init */
-			LOG_D("smhc: CMD%u failed, rint %08x", idx, SMHC0->SMHC_RINTSTS);
 		smhc_reset();
 		smhc_clock_update();
 		return SMHC_ERR;
@@ -236,9 +241,10 @@ static void smhc_set_speed(void)
 
 	smhc_clock_set(freq);
 
-	/* 50 MHz may need sample delay tuning: verify with a read, else fall back */
-	static uint8_t blk[SMHC_BLOCK_SIZE] __attribute__((aligned(4)));
-	if (freq > 25000000 && smhc_read(0, 1, blk) != SMHC_OK) {
+	/* 50 MHz may need sample delay tuning: verify with a multi-block read
+	 * (single blocks can pass while long transfers get CRC errors) */
+	static uint8_t blk[8 * SMHC_BLOCK_SIZE] __attribute__((aligned(4)));
+	if (freq > 25000000 && smhc_read(0, 8, blk) != SMHC_OK) {
 		LOG_W("smhc: read failed at %u Hz, using 25 MHz", freq);
 		smhc_clock_set(25000000);
 	}
@@ -320,21 +326,56 @@ int smhc_init(void)
 
 /* ---------- data ---------- */
 
-int smhc_read(uint32_t sect, uint32_t blocks, uint8_t *buf)
+/* Read/write; on error above 25 MHz drop to 25 MHz (default speed, no
+ * timing tuning needed) and retry once */
+static int smhc_xfer(uint32_t sect, uint32_t blocks, uint8_t *buf, int write)
 {
 	if (card_type == SMHC_CARD_NONE || blocks == 0) return SMHC_ERR;
 	uint32_t addr = (card_type == SMHC_CARD_SDHC) ? sect : sect * SMHC_BLOCK_SIZE;
-	return smhc_cmd(blocks > 1 ? 18 : 17, addr, R1, buf, blocks, SMHC_BLOCK_SIZE, 0);
+	uint32_t idx  = write ? (blocks > 1 ? 25 : 24) : (blocks > 1 ? 18 : 17);
+	uint32_t rt   = write ? R1B : R1;   /* R1B: wait until the card finished programming */
+
+	int ret = smhc_cmd(idx, addr, rt, buf, blocks, SMHC_BLOCK_SIZE, write);
+	if (ret != SMHC_OK && card_freq > 25000000) {
+		LOG_W("smhc: CMD%u error at %u Hz, retry at 25 MHz", idx, card_freq);
+		if (smhc_clock_set(25000000) == SMHC_OK)
+			ret = smhc_cmd(idx, addr, rt, buf, blocks, SMHC_BLOCK_SIZE, write);
+	}
+	return ret;
+}
+
+int smhc_read(uint32_t sect, uint32_t blocks, uint8_t *buf)
+{
+	return smhc_xfer(sect, blocks, buf, 0);
 }
 
 int smhc_write(uint32_t sect, uint32_t blocks, const uint8_t *buf)
 {
-	if (card_type == SMHC_CARD_NONE || blocks == 0) return SMHC_ERR;
-	uint32_t addr = (card_type == SMHC_CARD_SDHC) ? sect : sect * SMHC_BLOCK_SIZE;
-	/* R1B: wait until the card has finished programming */
-	return smhc_cmd(blocks > 1 ? 25 : 24, addr, R1B, (uint8_t *)buf, blocks, SMHC_BLOCK_SIZE, 1);
+	return smhc_xfer(sect, blocks, (uint8_t *)buf, 1);
 }
 
-size_t smhc_card_get_sectors(void)        { return card_sectors; }
-size_t smhc_card_get_block_size(void)     { return SMHC_BLOCK_SIZE; }
-enum smhc_card_t smhc_card_get_type(void) { return card_type; }
+size_t smhc_card_get_sectors(void) { return card_sectors; }
+
+/* ---------- test (console command "sd") ---------- */
+
+/* Init the card, read one sector and print its first bytes */
+void smhc_test(void)
+{
+	static uint8_t block[SMHC_BLOCK_SIZE] __attribute__((aligned(4)));
+	uint32_t block_num = 100000;
+
+	if (smhc_init() != SMHC_OK) {
+		small_printf("sd: init failed\n");
+		return;
+	}
+	small_printf("sd: %u sectors (%u MB)\n", card_sectors, card_sectors / 2048);
+
+	if (smhc_read(block_num, 1, block) != SMHC_OK) {
+		small_printf("sd: read sector %u failed\n", block_num);
+		return;
+	}
+	small_printf("sd: sector %u:", block_num);
+	for (int i = 0; i < 10; i++)
+		small_printf(" %02x", block[i]);
+	small_printf("\n");
+}

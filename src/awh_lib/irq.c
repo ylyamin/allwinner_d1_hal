@@ -4,6 +4,7 @@
  */
 #include <platform.h>
 #include <log.h>
+#include <uart.h>
 
 #define IRQ_NUM_MIN 16
 #define IRQ_NUM_MAX 223
@@ -51,12 +52,36 @@ static const char * exception_names[] = {
 static void (*irq_handlers_array[IRQ_NUM_MAX])(void) = {0};
 
 void handle_interrupt(uint64_t mcause);
-void handle_exception(uint64_t mcause);
+
+/* Exception report without printf: tfp_format may itself be what trapped,
+ * so write straight to the UART */
+static void report_exception(uint64_t mcause, uint64_t mepc)
+{
+	uart_puts("\nException ");
+	uart_puthex(mcause);
+	if (mcause < ARRAY_SIZE(exception_names)) {
+		uart_puts(" ");
+		uart_puts(exception_names[mcause]);
+	}
+	uart_puts("\n  mepc  ");
+	uart_puthex(mepc);
+	uart_puts("\n  mtval ");
+	uart_puthex(csr_read_mtval());
+	uart_puts("\n  halt\n");
+	while (1)
+		;
+}
 
 void handle_trap(void)
 {
+	static volatile int in_trap;
 	uint64_t mcause = csr_read_mcause();
 	uint64_t mepc = csr_read_mepc();
+
+	/* trap while handling a trap: report raw and stop, no recursion */
+	if (in_trap)
+		report_exception(mcause, mepc);
+	in_trap = 1;
 
     if (mcause >> 63) {
 		if((mcause & ~(1UL << 63)) < ARRAY_SIZE(interrupt_names))
@@ -71,28 +96,11 @@ void handle_trap(void)
 				;
 		}	
     } else {
-		if(mcause < ARRAY_SIZE(exception_names))
-		{
-			tfp_printf("Exception %d: %s\n", mcause, exception_names[mcause]);
-			handle_exception(mcause);
-			asm volatile("csrr t0, mepc");
-			asm volatile("addi t0, t0, 0x4");
-			asm volatile("csrw mepc, t0");
-		}
-		else
-		{
-			tfp_printf("Unknown exception %d\n", mcause);
-			while(1)
-				;
-		}	
+		/* exceptions always stop (the old code also ended in while(1)) */
+		report_exception(mcause, mepc);
     }
-}
 
-void handle_exception(uint64_t mcause) {
-	tfp_printf("Stored pc: %x \n", csr_read_mepc());
-	tfp_printf("Stored mtval: %x \n", csr_read_mtval());
-	while(1)
-		;
+	in_trap = 0;
 }
 
 void handle_interrupt(uint64_t mcause) {

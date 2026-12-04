@@ -32,32 +32,6 @@
 //#define CONFIG_LCD_RGB        1
 #endif
 
-/* Features */
-#ifndef CONFIG_USE_DCACHE
-//#define CONFIG_USE_DCACHE     1
-#endif
-
-#ifndef CONFIG_USE_PMP
-//#define CONFIG_USE_PMP        1
-#endif
-
-#ifndef CONFIG_USE_MMU
-//#define CONFIG_USE_MMU        1
-#endif
-
-#ifndef CONFIG_USE_TWI
-//#define CONFIG_USE_TWI          1
-#endif
-
-#ifndef CONFIG_USE_SMHC
-//#define CONFIG_USE_SMHC          1
-#endif
-
-#ifndef CONFIG_USE_DOOM
-//#define CONFIG_USE_DOOM          1
-#endif
-
-
 /* Not in config.mk */
 #define CONFIG_LOG_LEVEL        LOG_DBG
 
