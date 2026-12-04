@@ -183,7 +183,6 @@ https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
 https://whycan.com/t_11784.html <br>
 
 ## TODO:
-- dcache
 - SD support
 - Own bootloader
 - Audio

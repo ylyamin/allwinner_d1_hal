@@ -1,683 +1,340 @@
+/*
+ * File: smhc.c
+ * SD card driver for SMHC0 (Synopsys DesignWare MMC derivative).
+ * Data goes through the controller FIFO by CPU (no IDMAC), so D-cache
+ * needs no maintenance.
+ */
+#include <string.h>
 #include "platform.h"
-
-#include <stdio.h>
-
 #include "ccu.h"
 #include "gpio.h"
-#include "uart.h"
-
+#include "log.h"
 #include "smhc.h"
 
-#define BLKSZ 0x200
+/* SMHC_CMD */
+#define CMD_START          BV(31)
+#define CMD_UPDATE_CLK     BV(21)
+#define CMD_SEND_INIT_SEQ  BV(15)
+#define CMD_WAIT_PRE_OVER  BV(13)
+#define CMD_STOP_ABORT     BV(12)   /* auto CMD12 after multi-block */
+#define CMD_DATA_WRITE     BV(10)
+#define CMD_DATA_TRANS     BV(9)
+#define CMD_CHK_RESP_CRC   BV(8)
+#define CMD_LONG_RESP      BV(7)
+#define CMD_RESP_RCV       BV(6)
 
-struct gpio_t smhc_gpio[] = {
-	{ // det
-		.gpio = GPIOF,
-		.pin = BV(6),
-		.mode = GPIO_MODE_INPUT,
-	},
-	{ // sd pins
-		.gpio = GPIOF,
-		.pin = 0x7f, // PF0-PF5
-		.mode = GPIO_MODE_FNC2,
-		.drv = GPIO_DRV_3,
-	},
+/* SMHC_RINTSTS */
+#define RINT_RESP_ERR      BV(1)
+#define RINT_CMD_DONE      BV(2)
+#define RINT_DATA_OVER     BV(3)
+#define RINT_RESP_CRC_ERR  BV(6)
+#define RINT_DATA_CRC_ERR  BV(7)
+#define RINT_RESP_TIMEOUT  BV(8)
+#define RINT_DATA_TIMEOUT  BV(9)
+#define RINT_START_BIT_ERR BV(13)
+#define RINT_AUTO_CMD_DONE BV(14)
+#define RINT_END_BIT_ERR   BV(15)
+#define RINT_ERRORS        (RINT_RESP_ERR | RINT_RESP_CRC_ERR | RINT_DATA_CRC_ERR | \
+                            RINT_RESP_TIMEOUT | RINT_DATA_TIMEOUT | \
+                            RINT_START_BIT_ERR | RINT_END_BIT_ERR)
+
+/* SMHC_STATUS */
+#define STATUS_FIFO_EMPTY  BV(2)
+#define STATUS_FIFO_FULL   BV(3)
+#define STATUS_CARD_BUSY   BV(9)
+
+/* SMHC_CTRL */
+#define CTRL_SOFT_RST      BV(0)
+#define CTRL_FIFO_RST      BV(1)
+#define CTRL_DMA_RST       BV(2)
+#define CTRL_FIFO_AHB      BV(31)   /* FIFO accessed by CPU */
+
+/* Response types: R1/R6/R7 = SHORT|CRC, R1b = +BUSY, R2 = LONG|CRC, R3 = SHORT */
+#define RESP_NONE   0
+#define RESP_SHORT  BV(0)
+#define RESP_LONG   BV(1)
+#define RESP_CRC    BV(2)
+#define RESP_BUSY   BV(3)
+#define R1          (RESP_SHORT | RESP_CRC)
+#define R1B         (R1 | RESP_BUSY)
+#define R2          (RESP_LONG | RESP_CRC)
+#define R3          (RESP_SHORT)
+#define R6          R1
+#define R7          R1
+
+#define TIMEOUT_US  500000
+
+static struct gpio_t smhc_gpio[] = {
+	{ .gpio = GPIOF, .pin = BV(6), .mode = GPIO_MODE_INPUT, .pupd = GPIO_PUPD_UP },   /* card detect, low = card */
+	{ .gpio = GPIOF, .pin = 0x3f,  .mode = GPIO_MODE_FNC2,  .pupd = GPIO_PUPD_UP, .drv = GPIO_DRV_3 }, /* PF0-PF5 */
 };
 
-enum smhc_card_t smhc_cardtype;
+static enum smhc_card_t card_type;
+static uint32_t card_rca;
+static uint32_t card_sectors;
+static uint32_t resp[4];
+static uint8_t  buf64[64] __attribute__((aligned(4)));
 
-uint8_t smhc_databuf[BLKSZ] __attribute__ ((aligned(4)));
+/* ---------- low level ---------- */
 
-uint32_t smhc_cardrca;
-uint32_t smhc_cardcid[4];
-uint32_t smhc_cardcsd[4];
-uint32_t smhc_cardsectors;
-uint32_t smhc_cardsize;
-
-struct smhc_cmd_t smhc_cmd;
-struct smhc_dat_t smhc_dat;
-
-void *memcpy(void *, const void*, size_t);
-
-void dly(int loops)
+static void smhc_reset(void)
 {
-	__asm__ __volatile__ (
-		"1:\n"
-		"subs %0, %1, #1\n"
-		"bne 1b"
-		:"=r" (loops):"0"(loops)
-	);
+	SMHC0->SMHC_CTRL = CTRL_SOFT_RST | CTRL_FIFO_RST | CTRL_DMA_RST;
+	unsigned long t = get_time_us();
+	while ((SMHC0->SMHC_CTRL & (CTRL_SOFT_RST | CTRL_FIFO_RST | CTRL_DMA_RST)) &&
+	       get_time_us() - t < TIMEOUT_US);
+	SMHC0->SMHC_CTRL |= CTRL_FIFO_AHB;
+	SMHC0->SMHC_RINTSTS = 0xffffffff;
 }
 
 static int smhc_clock_update(void)
 {
-	uint32_t timeout = 0xffffff;
-	SMHC0->SMHC_CMD = BV(31) | BV(21) | BV(13);
-
-	while (SMHC0->SMHC_CMD & BV(31)) {
-		timeout --;
-		if (timeout == 0) {
-			printf("smhc: clk update timeout waiting\n");
+	SMHC0->SMHC_CMD = CMD_START | CMD_UPDATE_CLK | CMD_WAIT_PRE_OVER;
+	unsigned long t = get_time_us();
+	while (SMHC0->SMHC_CMD & CMD_START) {
+		if (get_time_us() - t > TIMEOUT_US) {
+			LOG_E("smhc: clock update timeout");
 			return SMHC_ERR;
 		}
 	}
-
-	SMHC0->SMHC_RINTSTS = SMHC0->SMHC_RINTSTS;
-
+	SMHC0->SMHC_RINTSTS = 0xffffffff;
 	return SMHC_OK;
 }
 
+/* card clock = module clock / (2 * div) */
 static int smhc_clock_set(uint32_t freq)
 {
-	int ret;
-	uint32_t clk;
+	uint32_t src_clk, src;
 
-	SMHC0->SMHC_CLKDIV &= ~BV(16);
+	if (freq <= 400000) { src = 0; src_clk = ccu_clk_hosc_get(); }       /* 24 MHz */
+	else                { src = 1; src_clk = ccu_perip_x1_clk_get(); }   /* 600 MHz */
 
-	CCU->SMHC0_CLK_REG |= BV(31);
-	CCU->SMHC0_CLK_REG &= ~(3<<24);
+	/* Module clock first (source, N = M = 1): the controller executes
+	 * "update clock" commands in this clock domain, without it they hang */
+	CCU->SMHC0_CLK_REG = BV(31) | (src << 24);
+	delay_us(10);
 
-	if (freq <= ccu_clk_hosc_get()) {
-		CCU->SMHC0_CLK_REG |= 0; // hosc as source
-		clk = ccu_clk_hosc_get();
-	} else {
-		CCU->SMHC0_CLK_REG |= 1 << 24; // peri 1x src (600mhz)
-		clk = ccu_perip_x1_clk_get();
-	}
+	SMHC0->SMHC_CLKDIV &= ~BV(16);                   /* card clock off */
+	if (smhc_clock_update()) return SMHC_ERR;
 
-	// calculate new div
-	uint32_t div = (clk + freq * 2 - 1) / (2 * freq);
-	if (div > 0xff) {
-		printf("smhc: div too large\n");
-		return SMHC_ERR;
-	}
+	uint32_t div = (src_clk + 2 * freq - 1) / (2 * freq);
+	if (div > 0xff) div = 0xff;
 
-	printf("smhc: clk = %ld div %ld f_card = %ld\n", clk, div, clk/div/2);
-	
 	SMHC0->SMHC_CLKDIV = div;
+	if (smhc_clock_update()) return SMHC_ERR;
 
-	ret = smhc_clock_update();
-	if (ret) return ret;
+	SMHC0->SMHC_CLKDIV |= BV(16);                    /* card clock on */
+	if (smhc_clock_update()) return SMHC_ERR;
 
-	SMHC0->SMHC_CLKDIV |= BV(17) | BV(16);
-
-	ret = smhc_clock_update(); // needed ?
-	if (ret) return ret;
-/*
-	printf("smhc: smhc_bgr_reg\n");
-	dump_reg(0x200184c, 1);
-	printf("smhc: smhc0 clk_reg\n");
-	dump_reg(0x2001830, 1);
-	printf("smhc: smhc0\n");
-	dump_reg(0x04020000, 50);
-*/
-	return ret;
+	LOG_D("smhc: clock %u Hz (src %u / %u)", src_clk / (2 * div), src_clk, 2 * div);
+	return SMHC_OK;
 }
 
-static void smhc_width_set(uint8_t d)
+static int smhc_wait_rint(uint32_t done)
 {
-	if (d == 1) {
-		SMHC0->SMHC_CTYPE = 0; // 1bit
-	} else if (d == 4) {
-		SMHC0->SMHC_CTYPE = 1; // 4bit
-	} else {
-		SMHC0->SMHC_CTYPE = 2; // 8bit
-	}
-}
-
-static int smhc_rint_wait(uint32_t flag, uint32_t timeout)
-{
-	while ((SMHC0->SMHC_RINTSTS & flag) == 0) {
-		timeout --;
-		if (timeout == 0) {
-			printf("smhc: rint timeout %08lx\n", flag);
+	unsigned long t = get_time_us();
+	uint32_t st;
+	while (!((st = SMHC0->SMHC_RINTSTS) & (done | RINT_ERRORS))) {
+		if (get_time_us() - t > TIMEOUT_US)
 			return SMHC_ERR;
-		}
 	}
-
-	return SMHC_OK;
+	return (st & RINT_ERRORS) ? SMHC_ERR : SMHC_OK;
 }
 
-static int smhc_send_data(struct smhc_dat_t *dat)
+static int smhc_fifo_xfer(uint8_t *buf, uint32_t bytes, int write)
 {
-	uint32_t flag;
-	uint32_t count;
-	uint32_t idx;
+	uint32_t wait_flag = write ? STATUS_FIFO_FULL : STATUS_FIFO_EMPTY;
 
-	if (dat->blk_sz & 3) {
-		printf("smhc: blocksize not aligned to 4\n");
-		while(1);
-	}
-
-	if (dat->flags & SMHC_DAT_READ) {
-		flag = SMHC_STATUS_FIFO_EMPTY;
-	} else {
-		flag = SMHC_STATUS_FIFO_FULL;
-	}
-
-	// number of 32 bits to transfer
-	count = dat->blks * dat->blk_sz >> 2;
-
-	// access fifo from cpu
-	SMHC0->SMHC_CTRL |= BV(31);
-
-	idx = 0;
-	while (count) {
-		uint32_t timeout = 100000;
-		while (SMHC0->SMHC_STATUS & flag) {
-			timeout --;
-			if (timeout == 0) {
-				printf("smhc: data transfer timeout \n");
+	for (uint32_t i = 0; i < bytes; i += 4) {
+		unsigned long t = get_time_us();
+		while (SMHC0->SMHC_STATUS & wait_flag) {
+			if ((SMHC0->SMHC_RINTSTS & RINT_ERRORS) || get_time_us() - t > TIMEOUT_US)
 				return SMHC_ERR;
-			}
 		}
-
-		if (dat->flags & SMHC_DAT_READ) {
-			uint32_t tmp = SMHC0->SMHC_FIFO;
-			memcpy(&dat->dat[idx], &tmp, sizeof(tmp));
-		} else {
-			uint32_t tmp;
-			memcpy(&tmp, &dat->dat[idx], sizeof(tmp));
-			SMHC0->SMHC_FIFO = tmp;
-		}
-
-		idx += 4;
-		count -= 1;
+		uint32_t w;
+		if (write) { memcpy(&w, buf + i, 4); SMHC0->SMHC_FIFO = w; }
+		else       { w = SMHC0->SMHC_FIFO; memcpy(buf + i, &w, 4); }
 	}
-
 	return SMHC_OK;
 }
 
-static int smhc_send_cmd(struct smhc_cmd_t *cmd, struct smhc_dat_t *dat)
+/* Send a command, optionally with a data phase of blocks * blk_sz bytes */
+static int smhc_cmd(uint32_t idx, uint32_t arg, uint32_t rtype,
+                    uint8_t *data, uint32_t blocks, uint32_t blk_sz, int write)
 {
-	uint32_t cmd_reg = SMHC_CMD_LOAD;
-	int ret;
+	uint32_t c = CMD_START | CMD_WAIT_PRE_OVER | idx;
 
-	if (cmd->cmd_idx == 12) {
-		return SMHC_OK;
+	if (idx == 0)               c |= CMD_SEND_INIT_SEQ;
+	if (rtype & (RESP_SHORT | RESP_LONG)) c |= CMD_RESP_RCV;
+	if (rtype & RESP_LONG)      c |= CMD_LONG_RESP;
+	if (rtype & RESP_CRC)       c |= CMD_CHK_RESP_CRC;
+
+	if (data) {
+		c |= CMD_DATA_TRANS;
+		if (write)      c |= CMD_DATA_WRITE;
+		if (blocks > 1) c |= CMD_STOP_ABORT;
+		SMHC0->SMHC_BLKSIZ = blk_sz;
+		SMHC0->SMHC_BYTCNT = blocks * blk_sz;
 	}
 
-	if (cmd->cmd_idx == 0) {
-		cmd_reg |= SMHC_CMD_SEND_INIT_SEQ;
+	SMHC0->SMHC_RINTSTS = 0xffffffff;
+	SMHC0->SMHC_CMDARG = arg;
+	SMHC0->SMHC_CMD = c;
+
+	int ret = smhc_wait_rint(RINT_CMD_DONE);
+	if (ret == SMHC_OK && data) {
+		ret = smhc_fifo_xfer(data, blocks * blk_sz, write);
+		if (ret == SMHC_OK)
+			ret = smhc_wait_rint(blocks > 1 ? RINT_AUTO_CMD_DONE : RINT_DATA_OVER);
 	}
 
-	if (cmd->resp_type & SMHC_RESP_PRESENT) {
-		cmd_reg |= SMHC_CMD_RESP_RCV;
-	}
-	if (cmd->resp_type & SMHC_RESP_136) {
-		cmd_reg |= SMHC_CMD_LONG_RESP;
-	}
-	if (cmd->resp_type & SMHC_RESP_CRC) {
-		cmd_reg |= SMHC_CMD_CHK_RESP_CRC;
+	if (ret == SMHC_OK && (rtype & RESP_BUSY)) {
+		unsigned long t = get_time_us();
+		while (SMHC0->SMHC_STATUS & STATUS_CARD_BUSY)
+			if (get_time_us() - t > TIMEOUT_US) { ret = SMHC_ERR; break; }
 	}
 
-	if (dat) {
-		cmd_reg |= SMHC_CMD_DATA_TRANS | SMHC_CMD_WAIT_PRE_OVER;
-
-		if (dat->flags & SMHC_DAT_WRITE) {
-			cmd_reg |= SMHC_CMD_TRANS_DIR;
-		}
-		if (dat->blks > 1) {
-			cmd_reg |= SMHC_CMD_STOP_CMD_FLAG;
-		}
-
-		SMHC0->SMHC_BLKSIZ = dat->blk_sz;
-		SMHC0->SMHC_BYTCNT = dat->blks * dat->blk_sz;
-	}
-
-	SMHC0->SMHC_CMDARG = cmd->cmd_arg;
-	SMHC0->SMHC_CMD = cmd_reg | cmd->cmd_idx;
-
-	if (dat) {
-		ret = smhc_send_data(dat);
-		if (ret) {
-			printf("smhc: sennd dat err\n");
-			return ret;
-		}
-	}
-
-	ret = smhc_rint_wait(SMHC_RINT_CC, 1000000);
-	if (ret == SMHC_ERR) {
-		SMHC0->SMHC_CTRL = BV(0) | BV(1) | BV(2);
+	if (ret != SMHC_OK) {
+		if (idx != 8 && idx != 55)   /* expected to fail on some cards during init */
+			LOG_D("smhc: CMD%u failed, rint %08x", idx, SMHC0->SMHC_RINTSTS);
+		smhc_reset();
 		smhc_clock_update();
 		return SMHC_ERR;
 	}
 
-	if (dat) {
-		uint32_t f;
-		if (dat->blks > 1) {
-			f = SMHC_RINT_ACD;
-		} else {
-			f = SMHC_RINT_DTC;
-		}
-
-		ret = smhc_rint_wait(f, 1000000);
-		if (ret == SMHC_ERR) {
-			SMHC0->SMHC_CTRL = BV(0) | BV(1) | BV(2);
-			smhc_clock_update();
-			return SMHC_ERR;
-		}
-	}
-
-	if (cmd->resp_type & SMHC_RESP_BUSY) {
-		uint32_t timeout = 500000;
-
-		while(SMHC0->SMHC_STATUS & BV(9)) {
-			timeout --;
-			if (timeout == 0) {
-				SMHC0->SMHC_CTRL = BV(0) | BV(1) | BV(2);
-				smhc_clock_update();
-				return SMHC_ERR;
-			}
-		}
-	}
-
-	cmd->resp[0] = SMHC0->SMHC_RESP0;
-	cmd->resp[1] = SMHC0->SMHC_RESP1;
-	if (cmd->resp_type & SMHC_RESP_136) {
-		cmd->resp[2] = SMHC0->SMHC_RESP2;
-		cmd->resp[3] = SMHC0->SMHC_RESP3;
-	}
-	
-	SMHC0->SMHC_RINTSTS = SMHC0->SMHC_RINTSTS;
-	SMHC0->SMHC_CTRL = BV(1);
-
+	resp[0] = SMHC0->SMHC_RESP0;
+	resp[1] = SMHC0->SMHC_RESP1;
+	resp[2] = SMHC0->SMHC_RESP2;
+	resp[3] = SMHC0->SMHC_RESP3;
+	SMHC0->SMHC_RINTSTS = 0xffffffff;
 	return SMHC_OK;
 }
 
-static int smhc_check_switchable(void)
+static int smhc_acmd(uint32_t idx, uint32_t arg, uint32_t rtype,
+                     uint8_t *data, uint32_t blk_sz)
 {
-	int ret;
-
-	smhc_dat.blks = 1;
-	smhc_dat.blk_sz = 64;
-	smhc_dat.flags = SMHC_DAT_READ;
-	smhc_dat.dat = smhc_databuf;
-
-	smhc_cmd.cmd_idx = 6;
-	smhc_cmd.cmd_arg = 0x00ffff01;
-	smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC;
-	ret = smhc_send_cmd(&smhc_cmd, &smhc_dat);
-
-	if (ret) {
-		printf("smhc:  cmd6 err\n");
-		return ret;
-	}
-
-	if ((smhc_databuf[0] | smhc_databuf[1]) && ((smhc_databuf[28] | smhc_databuf[29]) == 0)) {
-
-		// resend same command and check again
-		ret = smhc_send_cmd(&smhc_cmd, &smhc_dat);
-		if (ret) {
-			printf("smhc:  cmd6 err #2\n");
-			return ret;
-		}
-
-		if ((smhc_databuf[0] | smhc_databuf[1]) && ((smhc_databuf[28] | smhc_databuf[29]) == 0)) {
-			return SMHC_OK; 
-		}
-	}
-
-	return SMHC_ERR;
+	if (smhc_cmd(55, card_rca, R1, 0, 0, 0, 0)) return SMHC_ERR;
+	return smhc_cmd(idx, arg, rtype, data, data ? 1 : 0, blk_sz, 0);
 }
 
-static int smhc_switch_bus_and_speed(int width4bit)
+/* ---------- card setup ---------- */
+
+/* SD high speed (50 MHz) needs CMD6 switch; otherwise 25 MHz max */
+static void smhc_set_speed(void)
 {
-	int ret;
+	uint32_t freq = 25000000;
 
-	// select card
-	smhc_cmd.cmd_idx = 7;
-	smhc_cmd.cmd_arg = smhc_cardrca;
-	smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC;
-	ret = smhc_send_cmd(&smhc_cmd, 0);
-
-	if (ret == SMHC_ERR) {
-		printf("smhc: error selecting card\n");
-		return SMHC_ERR;
+	/* SCR: byte 0 low nibble = SD_SPEC, CMD6 exists since SD 1.10 (spec >= 1) */
+	if (smhc_acmd(51, 0, R1, buf64, 8) == SMHC_OK && (buf64[0] & 0x0f) >= 1) {
+		/* Check mode: group 1 function 1 (high speed) supported? byte 13 bit 1 */
+		if (smhc_cmd(6, 0x00fffff1, R1, buf64, 1, 64, 0) == SMHC_OK && (buf64[13] & BV(1))) {
+			/* Switch mode: result in byte 16 low nibble */
+			if (smhc_cmd(6, 0x80fffff1, R1, buf64, 1, 64, 0) == SMHC_OK && (buf64[16] & 0x0f) == 1)
+				freq = 50000000;
+		}
 	}
 
-	if (smhc_cardtype == SMHC_CARD_SDHC) {
-		// acmd next
-		smhc_cmd.cmd_idx = 55;
-		smhc_cmd.cmd_arg = smhc_cardrca;
-		smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC;
-		ret = smhc_send_cmd(&smhc_cmd, 0);
+	smhc_clock_set(freq);
 
-		if (ret == SMHC_ERR) {
-			printf("smhc: error 55\n");
-			return ret;
-		}
-
-		smhc_dat.blks = 1;
-		smhc_dat.blk_sz = 8;
-		smhc_dat.dat = smhc_databuf; 
-		smhc_dat.flags = SMHC_DAT_READ;
-
-		// read SCR
-		smhc_cmd.cmd_idx = 51;
-		smhc_cmd.cmd_arg = 0;
-		smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC;
-		ret = smhc_send_cmd(&smhc_cmd, &smhc_dat);
-
-		if (ret) {
-			printf("smhc: error 51\n");
-			return ret;
-		}
-
-		if ((smhc_databuf[0] & 0x0f) == 0x02) {
-			if (smhc_check_switchable() == SMHC_OK) {
-				printf("smhc: card supports switch, lets do 48MHz\n");
-				ret = smhc_clock_set(48000000);
-				if (ret) return ret;
-			}
-		}
-
-	} else if (smhc_cardtype == SMHC_CARD_SDSC) {
-		printf("smhc: card switching to 48MHz\n");
-		ret = smhc_clock_set(48000000);
-		if (ret) return ret;
-	} else if (smhc_cardtype == SMHC_CARD_MMC) {
-		// TODO: set max speed for mmc ... 
-		width4bit = 0;
+	/* 50 MHz may need sample delay tuning: verify with a read, else fall back */
+	static uint8_t blk[SMHC_BLOCK_SIZE] __attribute__((aligned(4)));
+	if (freq > 25000000 && smhc_read(0, 1, blk) != SMHC_OK) {
+		LOG_W("smhc: read failed at %u Hz, using 25 MHz", freq);
+		smhc_clock_set(25000000);
 	}
+}
 
-	if (width4bit) {
-		// set 4 bit bus
-		printf("smhc: card switching to 4bit xfer\n");
-		
-		// acmd next
-		smhc_cmd.cmd_idx = 55;
-		smhc_cmd.cmd_arg = smhc_cardrca;
-		smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC;
-		ret = smhc_send_cmd(&smhc_cmd, 0);
-
-		if (ret == SMHC_ERR) {
-			printf("smhc: error 55 #2\n");
-			return ret;
-		}
-
-		// select 4bit (ACMD6)
-		smhc_cmd.cmd_idx = 6;
-		smhc_cmd.cmd_arg = 2;
-		smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC;
-		ret = smhc_send_cmd(&smhc_cmd, 0);
-		if (ret == SMHC_ERR) {
-			printf("smhc: error acmd6\n");
-			return ret;
-		}
-
-		smhc_width_set(4);
-	}
-
-	// set block size to 512
-	smhc_cmd.cmd_idx = 16;
-	smhc_cmd.cmd_arg = BLKSZ;
-	smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC | SMHC_RESP_BUSY;
-	ret = smhc_send_cmd(&smhc_cmd, 0);
-
-	// deselect card
-	smhc_cmd.cmd_idx = 7;
-	smhc_cmd.cmd_arg = 0;
-	smhc_cmd.resp_type = SMHC_RESP_NONE;
-	ret = smhc_send_cmd(&smhc_cmd, 0);
-	
-	return ret;
+int smhc_card_present(void)
+{
+	return gpio_get(&smhc_gpio[0]) == GPIO_RESET;
 }
 
 int smhc_init(void)
 {
-	int ret;
+	card_type = SMHC_CARD_NONE;
+	card_rca = 0;
+	card_sectors = 0;
 
-	CCU->SMHC_BGR_REG |= BV(16);
-	CCU->SMHC_BGR_REG |= BV(0);
-
+	CCU->SMHC_BGR_REG |= BV(16);   /* de-assert reset */
+	CCU->SMHC_BGR_REG |= BV(0);    /* bus clock gate */
+	CCU->SMHC0_CLK_REG = BV(31);   /* module clock on (HOSC 24 MHz), needed by soft reset */
+	delay_us(10);
 	gpio_init(smhc_gpio, ARRAY_SIZE(smhc_gpio));
 
-	smhc_width_set(1);
-	smhc_clock_set(400000);
+	if (!smhc_card_present())
+		LOG_W("smhc: card detect pin says no card, trying anyway");
 
-	// reset card
-	smhc_cmd.cmd_idx = 0;
-	smhc_cmd.cmd_arg = 0;
-	smhc_cmd.resp_type = SMHC_RESP_NONE;
-	smhc_send_cmd(&smhc_cmd, 0);
-	dly(100);
+	smhc_reset();
+	SMHC0->SMHC_TMOUT = 0xffffff40;   /* data timeout max, response timeout 0x40 */
+	SMHC0->SMHC_CTYPE = 0;            /* 1 bit */
+	if (smhc_clock_set(400000)) return SMHC_ERR;
 
-	// voltage
-	smhc_cmd.cmd_idx = 8;
-	smhc_cmd.cmd_arg = 0x00000155;
-	smhc_cmd.resp_type = SMHC_RESP_CRC | SMHC_RESP_PRESENT;
-	ret = smhc_send_cmd(&smhc_cmd, 0);
+	/* Identification */
+	smhc_cmd(0, 0, RESP_NONE, 0, 0, 0, 0);
+	delay_ms(1);
 
-	// ident card
-	if (ret == SMHC_OK) {
-		printf("smhc: sd 2.0\n");
+	int v2 = smhc_cmd(8, 0x1aa, R7, 0, 0, 0, 0) == SMHC_OK && (resp[0] & 0xfff) == 0x1aa;
 
-		do {
-			// acmd next
-			smhc_cmd.cmd_idx = 55;
-			smhc_cmd.cmd_arg = 0;
-			smhc_cmd.resp_type = SMHC_RESP_CRC | SMHC_RESP_PRESENT;
-			smhc_send_cmd(&smhc_cmd, 0);
-
-			// host capacity support information comand
-			smhc_cmd.cmd_idx = 41;
-			smhc_cmd.cmd_arg = 0x40ff8000;
-			smhc_cmd.resp_type = SMHC_RESP_CRC | SMHC_RESP_PRESENT | SMHC_RESP_136;
-			smhc_send_cmd(&smhc_cmd, 0);
-		} while ((smhc_cmd.resp[3] & BV(31)) == 0);
-
-		if (smhc_cmd.resp[3] & BV(30)) {
-			// SDHC/SDXC
-			smhc_cardtype = SMHC_CARD_SDHC;
-			printf("smhc: sdhc\n");
-		} else {
-			// SDSC
-			smhc_cardtype = SMHC_CARD_SDSC;
-			printf("smhc: sdsc\n");
-		}
-	} else {
-		smhc_cmd.cmd_idx = 0;
-		smhc_cmd.cmd_arg = 0;
-		smhc_cmd.resp_type = SMHC_RESP_NONE;
-		smhc_send_cmd(&smhc_cmd, 0);
-
-		dly(1000);
-
-		smhc_cmd.cmd_idx = 55;
-		smhc_cmd.cmd_arg = 0;
-		smhc_cmd.resp_type = SMHC_RESP_CRC | SMHC_RESP_PRESENT;
-		ret = smhc_send_cmd(&smhc_cmd, 0);
-
-		if (ret == SMHC_ERR) {
-			printf("smhc: todo mmc card\n");
+	unsigned long t = get_time_us();
+	do {
+		if (smhc_acmd(41, v2 ? 0x40ff8000 : 0x00ff8000, R3, 0, 0)) {
+			LOG_E("smhc: no SD card (ACMD41 failed)");
 			return SMHC_ERR;
-		} else {
-			// host capacity support information comand
-			smhc_cmd.cmd_idx = 41;
-			smhc_cmd.cmd_arg = 0x40ff8000;
-			smhc_cmd.resp_type = SMHC_RESP_CRC | SMHC_RESP_PRESENT | SMHC_RESP_136;
-			smhc_send_cmd(&smhc_cmd, 0);
-
-			while ((smhc_cmd.resp[3] & 0x80000000) == 0) {
-				// acmd next
-				smhc_cmd.cmd_idx = 55;
-				smhc_cmd.cmd_arg = 0;
-				smhc_cmd.resp_type = SMHC_RESP_CRC | SMHC_RESP_PRESENT;
-				smhc_send_cmd(&smhc_cmd, 0);
-
-				// host capacity support information comand
-				smhc_cmd.cmd_idx = 41;
-				smhc_cmd.cmd_arg = 0x40ff8000;
-				smhc_cmd.resp_type = SMHC_RESP_CRC | SMHC_RESP_PRESENT | SMHC_RESP_136;
-				smhc_send_cmd(&smhc_cmd, 0);
-			}
-
-			smhc_cardtype = SMHC_CARD_SDSC;
 		}
+		if (get_time_us() - t > 1000000) {
+			LOG_E("smhc: card not ready");
+			return SMHC_ERR;
+		}
+	} while (!(resp[0] & BV(31)));     /* OCR busy bit: 1 = ready */
+
+	card_type = (resp[0] & BV(30)) ? SMHC_CARD_SDHC : SMHC_CARD_SDSC;
+
+	if (smhc_cmd(2, 0, R2, 0, 0, 0, 0)) return SMHC_ERR;                 /* CID */
+	if (smhc_cmd(3, 0, R6, 0, 0, 0, 0)) return SMHC_ERR;                 /* RCA */
+	card_rca = resp[0] & 0xffff0000;
+
+	if (smhc_cmd(9, card_rca, R2, 0, 0, 0, 0)) return SMHC_ERR;          /* CSD */
+	uint32_t csd[4] = { resp[3], resp[2], resp[1], resp[0] };            /* csd[0] = bits 127:96 */
+
+	if ((csd[0] >> 30) == 0) {   /* CSD v1 (SDSC) */
+		uint32_t c_size = ((csd[1] & 0x3ff) << 2) | (csd[2] >> 30);
+		uint32_t mult   = (csd[2] >> 15) & 7;
+		uint32_t bl_len = (csd[1] >> 16) & 0xf;
+		card_sectors = ((c_size + 1) << (mult + 2) << bl_len) >> 9;
+	} else {                     /* CSD v2 (SDHC/SDXC): (C_SIZE + 1) * 512 KB */
+		uint32_t c_size = ((csd[1] & 0x3f) << 16) | (csd[2] >> 16);
+		card_sectors = (c_size + 1) * 1024;
 	}
 
+	/* Transfer state: select, 4 bit bus, 512 byte blocks, max speed */
+	if (smhc_cmd(7, card_rca, R1B, 0, 0, 0, 0)) return SMHC_ERR;
+	if (smhc_acmd(6, 2, R1, 0, 0)) return SMHC_ERR;                      /* 4 bit */
+	SMHC0->SMHC_CTYPE = 1;
+	if (smhc_cmd(16, SMHC_BLOCK_SIZE, R1, 0, 0, 0, 0)) return SMHC_ERR;
+	smhc_set_speed();
 
-	if (smhc_cardtype != SMHC_CARD_NONE) {
-		// get cid
-		smhc_cmd.cmd_idx = 2;
-		smhc_cmd.cmd_arg = 0;
-		smhc_cmd.resp_type = SMHC_RESP_CRC | SMHC_RESP_PRESENT | SMHC_RESP_136;
-		smhc_send_cmd(&smhc_cmd, 0);
-
-		/*
-		smhc_cardcid[0] = smhc_cmd.resp[3];
-		smhc_cardcid[1] = smhc_cmd.resp[2];
-		smhc_cardcid[2] = smhc_cmd.resp[1];
-		smhc_cardcid[3] = smhc_cmd.resp[0];
-
-		printf("cid = %08x\n", smhc_cardcid[0]);
-		printf("cid = %08x\n", smhc_cardcid[1]);
-		printf("cid = %08x\n", smhc_cardcid[2]);
-		printf("cid = %08x\n", smhc_cardcid[3]);
-		*/
-
-		if (smhc_cardtype != SMHC_CARD_MMC) {
-			smhc_cmd.cmd_idx = 3;
-			smhc_cmd.cmd_arg = 0;
-			smhc_cmd.resp_type = SMHC_RESP_CRC | SMHC_RESP_PRESENT | SMHC_RESP_136;
-			ret = smhc_send_cmd(&smhc_cmd, 0);
-			if (ret == SMHC_ERR) {
-				printf("smhc: rca err\n");
-				return SMHC_ERR;
-			}
-
-			smhc_cardrca = smhc_cmd.resp[3];
-		} else {
-			printf("smhc: todocard mmc\n");
-		}
-		
-		// get csd and calculate card size
-		smhc_cmd.cmd_idx = 9;
-		smhc_cmd.cmd_arg = smhc_cardrca;
-		smhc_cmd.resp_type = SMHC_RESP_CRC | SMHC_RESP_PRESENT | SMHC_RESP_136;
-		smhc_send_cmd(&smhc_cmd, 0);
-
-		smhc_cardcsd[0] = smhc_cmd.resp[3];
-		smhc_cardcsd[1] = smhc_cmd.resp[2];
-		smhc_cardcsd[2] = smhc_cmd.resp[1];
-		smhc_cardcsd[3] = smhc_cmd.resp[0];
-
-		printf("smhc: csd = %08lx%08lx%08lx%08lx\n", smhc_cardcsd[0], smhc_cardcsd[1], smhc_cardcsd[2], smhc_cardcsd[3]);
-
-		if (((smhc_cardcsd[0] &  0xc0000000) == 0) || (smhc_cardtype == SMHC_CARD_MMC)) {
-			smhc_cardsectors = ((((smhc_cardcsd[1] & 0x03ff) << 2) | (smhc_cardcsd[2] >> 30)) + 1) << (((smhc_cardcsd[2] >> 15) & 0x07) + 2) << ((smhc_cardcsd[1] >> 16) & 0x0f) >> 9;
-			smhc_cardsize = smhc_cardsectors >> 2;
-		} else {
-			smhc_cardsize = ((((smhc_cardcsd[1] & 0x03ff) << 16) | (smhc_cardcsd[2] >> 16)) + 1) * 512;
-			smhc_cardsectors = smhc_cardsize * 2;
-		}
-		printf("smhc: sectors = %d\n", smhc_cardsectors);
-		printf("smhc: size = %dkB\n", smhc_cardsize);
-
-		smhc_switch_bus_and_speed(1);
-	}
-	
-	return ret;
+	LOG_I("smhc: %s card, %u MB", card_type == SMHC_CARD_SDHC ? "SDHC/SDXC" : "SDSC",
+	      card_sectors / 2048);
+	return SMHC_OK;
 }
+
+/* ---------- data ---------- */
 
 int smhc_read(uint32_t sect, uint32_t blocks, uint8_t *buf)
 {
-	int ret;
-
-	// select card
-	smhc_cmd.cmd_idx = 7;
-	smhc_cmd.cmd_arg = smhc_cardrca;
-	smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC | SMHC_RESP_BUSY;
-	ret = smhc_send_cmd(&smhc_cmd, 0);
-
-	if (ret == SMHC_OK) {
-		// prepare transfer
-		smhc_dat.blks = blocks;
-		smhc_dat.blk_sz = 512;
-		smhc_dat.flags = SMHC_DAT_READ;
-		smhc_dat.dat = buf;
-
-		if (blocks == 1) {
-			smhc_cmd.cmd_idx = 17;
-		} else {
-			smhc_cmd.cmd_idx = 18;
-		}
-
-		if (smhc_cardtype != SMHC_CARD_SDHC) {
-			smhc_cmd.cmd_arg = sect << 9;
-		} else {
-			smhc_cmd.cmd_arg = sect;
-		}
-
-		smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC | SMHC_RESP_BUSY;
-		ret = smhc_send_cmd(&smhc_cmd, &smhc_dat);
-
-		if (ret == SMHC_OK) {
-			// deselect card
-			smhc_cmd.cmd_idx = 7;
-			smhc_cmd.cmd_arg = 0;
-			smhc_cmd.resp_type = SMHC_RESP_NONE;
-			ret = smhc_send_cmd(&smhc_cmd, 0);
-		}
-	
-	}
-
-	return ret;
+	if (card_type == SMHC_CARD_NONE || blocks == 0) return SMHC_ERR;
+	uint32_t addr = (card_type == SMHC_CARD_SDHC) ? sect : sect * SMHC_BLOCK_SIZE;
+	return smhc_cmd(blocks > 1 ? 18 : 17, addr, R1, buf, blocks, SMHC_BLOCK_SIZE, 0);
 }
 
-int smhc_write(uint32_t sect, uint32_t blocks, uint8_t *buf)
+int smhc_write(uint32_t sect, uint32_t blocks, const uint8_t *buf)
 {
-	int ret;
-
-	// select card
-	smhc_cmd.cmd_idx = 7;
-	smhc_cmd.cmd_arg = smhc_cardrca;
-	smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC | SMHC_RESP_BUSY;
-	ret = smhc_send_cmd(&smhc_cmd, 0);
-
-	if (ret == SMHC_OK) {
-		// prepare transfer
-		smhc_dat.blks = blocks;
-		smhc_dat.blk_sz = 512;
-		smhc_dat.flags = SMHC_DAT_WRITE;
-		smhc_dat.dat = buf;
-
-		if (blocks == 1) {
-			smhc_cmd.cmd_idx = 24;
-		} else {
-			smhc_cmd.cmd_idx = 25;
-		}
-
-		if (smhc_cardtype != SMHC_CARD_SDHC) {
-			smhc_cmd.cmd_arg = sect << 9;
-		} else {
-			smhc_cmd.cmd_arg = sect;
-		}
-
-		smhc_cmd.resp_type = SMHC_RESP_PRESENT | SMHC_RESP_CRC | SMHC_RESP_BUSY;
-		ret = smhc_send_cmd(&smhc_cmd, &smhc_dat);
-
-		if (ret == SMHC_OK) {
-			//deselect card
-			smhc_cmd.cmd_idx = 7;
-			smhc_cmd.cmd_arg = 0;
-			smhc_cmd.resp_type = SMHC_RESP_NONE;
-			ret = smhc_send_cmd(&smhc_cmd, 0);
-		}
-	
-	}
-
-	return ret;
-
+	if (card_type == SMHC_CARD_NONE || blocks == 0) return SMHC_ERR;
+	uint32_t addr = (card_type == SMHC_CARD_SDHC) ? sect : sect * SMHC_BLOCK_SIZE;
+	/* R1B: wait until the card has finished programming */
+	return smhc_cmd(blocks > 1 ? 25 : 24, addr, R1B, (uint8_t *)buf, blocks, SMHC_BLOCK_SIZE, 1);
 }
 
-size_t smhc_card_get_sectors(void)
-{
-	return smhc_cardsectors;
-}
-
-size_t smhc_card_get_block_size(void)
-{
-	return BLKSZ;
-}
+size_t smhc_card_get_sectors(void)        { return card_sectors; }
+size_t smhc_card_get_block_size(void)     { return SMHC_BLOCK_SIZE; }
+enum smhc_card_t smhc_card_get_type(void) { return card_type; }

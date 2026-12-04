@@ -45,7 +45,9 @@ void main(void)
 
         display_task_exec();	
         
+#ifdef CONFIG_USE_DOOM
         if(i++ == 100) run_command("doom");
+#endif
     }
 }
 
