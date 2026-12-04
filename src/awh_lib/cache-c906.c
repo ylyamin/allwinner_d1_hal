@@ -18,21 +18,10 @@
 #include <log.h>
 
 #define L1_CACHE_BYTES  64
-#define CSR_MHCR        0x7c1
-#define MHCR_DE         (1UL << 1)    /* D-cache enable */
-#define MSTATUS_MIE     (1UL << 3)
-
 #define L1_DCACHE_SIZE  (32 * 1024)
 
-/* Range larger than the cache: one pass over all 512 lines is cheaper
- * than one op per 64 bytes of range. ciall also serves invalidate:
- * writing back other dirty lines is harmless. */
+/* One op per 64-byte line of the range, then th.sync.s */
 #define DCACHE_RANGE_OP(insn, addr, size) do {                        \
-	if ((size) >= L1_DCACHE_SIZE) {                                    \
-		__asm__ volatile(".long 0x0030000b\n .long 0x0190000b"         \
-			::: "memory");                                             \
-		break;                                                         \
-	}                                                                  \
 	unsigned long a = (unsigned long)(addr) & ~(L1_CACHE_BYTES - 1UL); \
 	unsigned long e = (unsigned long)(addr) + (size);                  \
 	for (; a < e; a += L1_CACHE_BYTES)                                 \
@@ -41,9 +30,16 @@
 	__asm__ volatile(".long 0x0190000b" ::: "memory");                 \
 } while (0)
 
+/* Range larger than the cache: one "clean + invalidate all" (512 lines) is
+ * cheaper. Fine for clean/flush (writing back other dirty lines is harmless),
+ * never for invalidate: it would write stale lines over DMA data. */
+#define DCACHE_ALL_CIALL() \
+	__asm__ volatile(".long 0x0030000b\n .long 0x0190000b" ::: "memory")
+
 void dcache_clean(void *addr, unsigned long size)
 {
-	DCACHE_RANGE_OP("0x0295000b", addr, size);
+	if (size >= L1_DCACHE_SIZE) DCACHE_ALL_CIALL();
+	else DCACHE_RANGE_OP("0x0295000b", addr, size);
 }
 
 void dcache_invalidate(void *addr, unsigned long size)
@@ -53,7 +49,8 @@ void dcache_invalidate(void *addr, unsigned long size)
 
 void dcache_flush(void *addr, unsigned long size)
 {
-	DCACHE_RANGE_OP("0x02b5000b", addr, size);
+	if (size >= L1_DCACHE_SIZE) DCACHE_ALL_CIALL();
+	else DCACHE_RANGE_OP("0x02b5000b", addr, size);
 }
 
 void dcache_enable(void)
@@ -63,41 +60,4 @@ void dcache_enable(void)
 	csr_write_mhcr(0x11ff);           /* enable I/D cache, write-back, write-allocate, branch prediction */
 	csr_set_bits_mxstatus(0x638000);  /* MAEE, THEADISAEE, MM, UCME, CLINTEE */
 	csr_write_mhint(0x16e30c);        /* D-cache prefetch, L1 write burst */
-}
-
-unsigned long dcache_disable(void)
-{
-	unsigned long mie;
-
-	if (!(csr_read_mhcr() & MHCR_DE))
-		return 0;
-
-	/* One asm block with interrupts masked: nothing may dirty a cache
-	 * line between "clean + invalidate all" and clearing DE */
-	__asm__ volatile(
-		"csrrc %0, mstatus, %1\n"
-		".long 0x0030000b\n"          /* th.dcache.ciall */
-		".long 0x0190000b\n"          /* th.sync.s */
-		"csrc %2, %3\n"               /* mhcr.DE = 0 */
-		".long 0x0190000b\n"          /* th.sync.s */
-		"and %0, %0, %1\n"
-		"csrs mstatus, %0\n"          /* restore MIE */
-		: "=&r"(mie)
-		: "r"(MSTATUS_MIE), "i"(CSR_MHCR), "r"(MHCR_DE)
-		: "memory");
-
-	return MHCR_DE;
-}
-
-void dcache_restore(unsigned long state)
-{
-	if (!(state & MHCR_DE))
-		return;
-
-	__asm__ volatile(
-		".long 0x0020000b\n"          /* th.dcache.iall: no stale lines */
-		".long 0x0190000b\n"          /* th.sync.s */
-		"csrs %0, %1\n"               /* mhcr.DE = 1 */
-		:: "i"(CSR_MHCR), "r"(MHCR_DE)
-		: "memory");
 }

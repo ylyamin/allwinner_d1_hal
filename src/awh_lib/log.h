@@ -42,25 +42,25 @@ int small_printf(const char *fmt, ...);
 #if (LOG_LEVEL >= LOG_DBG)
 #define LOG_D(...) do { LOG_COLOR(LOG_DEBUG_PREFIX, LOG_COLOR_PURPLE, ##__VA_ARGS__); } while(0)
 #else
-#define LOG_D(...)
+#define LOG_D(...) do {} while (0)
 #endif
 
 #if (LOG_LEVEL >= LOG_INFO)
 #define LOG_I(...) do { LOG_COLOR(LOG_INFO_PREFIX, LOG_COLOR_BLUE, ##__VA_ARGS__); } while(0)
 #else
-#define LOG_I(...)
+#define LOG_I(...) do {} while (0)
 #endif
 
 #if (LOG_LEVEL >= LOG_WARNING)
 #define LOG_W(...) do { LOG_COLOR(LOG_WARNING_PREFIX, LOG_COLOR_YELLOW, ##__VA_ARGS__); } while(0)
 #else
-#define LOG_W(...)
+#define LOG_W(...) do {} while (0)
 #endif
 
 #if (LOG_LEVEL >= LOG_ERROR)
 #define LOG_E(...) do { LOG_COLOR(LOG_ERROR_PREFIX, LOG_COLOR_RED, ##__VA_ARGS__); } while(0)
 #else
-#define LOG_E(...)
+#define LOG_E(...) do {} while (0)
 #endif
 
 #endif /*LOG_H*/

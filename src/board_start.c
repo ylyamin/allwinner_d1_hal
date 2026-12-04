@@ -1,6 +1,8 @@
 /*
- * File: main.c
+ * File: board_start.c
  * Author: ylyamin
+ * Board init shared by application and bootloader (-DBOOTLOADER),
+ * called from Reset_Handler in board_start.s.
  */
 #include <config.h>
 #include <platform.h>
@@ -11,26 +13,18 @@
 #include <twi.h>
 #include <cache.h>
 
-extern uint32_t __bss_start__;
-extern uint32_t __bss_end__;
-
 extern void main(void);
-
-void init_bss(uint32_t start, uint32_t end)
-{
-    uint32_t *dst;
-    dst = &start;
-    while (dst < &end)
-    {
-        *dst++ = 0ul;
-    }
-}
 
 void logo(void)
 {
 	char * soc = "NA";
 	char * platform = "NA";
 	char * lcd = "NA";
+#ifdef BOOTLOADER
+	char * image = "Bootloader";
+#else
+	char * image = "Application";
+#endif
 
 #if defined(CONFIG_SOC_D1H)
 	soc = "D1H";
@@ -55,20 +49,22 @@ void logo(void)
 	LOG_I("	\\ | /");
 	LOG_I("	- Allwinner D1 HAL [ver: %s]",VERSION_GIT);
 	LOG_I("	/ | \\");
+	LOG_I("	Image: %s",image);
 	LOG_I("	SoC: %s",soc);
 	LOG_I("	Platform: %s",platform);
 	LOG_I("	LCD: %s", lcd);
 }
 
-extern int console_task_init_done;
-
 void board_start(void)
 {
-	//init_bss(__bss_start__ , __bss_end__);
 	ccu_init();
 	uart_init(CONFIG_UART_NUM, CONFIG_UART_BAUDRATE);
 	init_printf(NULL,uart_putc);
 	logo();
+
+/* Bootloader: only ccu, uart, logo; interrupts stay off (exceptions still
+ * reach trap_func), no D-cache, TWI, PMP or MMU */
+#ifndef BOOTLOADER
 	irq_init();
 
 #ifdef CONFIG_USE_PMP
@@ -86,8 +82,10 @@ void board_start(void)
 #endif
 
 #ifdef CONFIG_USE_TWI
-	twi_init(TWI0, 400000);   
+	twi_init(TWI0, 400000);
 #endif
+
+#endif /* BOOTLOADER */
 
 	main();
 }

@@ -31,12 +31,6 @@ else
 SD_IMAGE = image/sipeed_sd_image.img
 endif
 
-ifeq ($(CONFIG_SOC_D1S),y)
-BOOTLOADER_NAME = boot0_sdcard_sun20iw1p1_d1s.bin
-else
-BOOTLOADER_NAME = boot0_sdcard_sun20iw1p1.bin #changed to no dcache
-endif
-
 # Check if verbosity is ON (v=1) for build process
 CMD_PREFIX_DEFAULT := @
 ifeq ($(v), 1)
@@ -145,7 +139,7 @@ DEVICE = -march=rv64imafd_zicsr -mabi=lp64d -mcmodel=medany
 VARS   = -D VERSION_GIT=\"$(VERSION_GIT)\"
 CFLAGS = $(DEVICE) -fno-stack-protector -fno-common -ffunction-sections -fdata-sections -fstrict-volatile-bitfields -fdiagnostics-color=always -Wno-cpp -Wno-int-conversion $(VARS) 
 AFLAGS = $(DEVICE) -x assembler-with-cpp $(VARS)																					
-LFLAGS = $(DEVICE) -Wl,--gc-sections,--cref,-Map=$(BUILD_DIR)/$(TARGET_NAME).map,--print-memory-usage -T $(SRC_DIR)/link.ld -static $(VARS)
+LFLAGS = $(DEVICE) -Wl,--gc-sections,--cref,-Map=$(BUILD_DIR)/$(TARGET_NAME).map,--print-memory-usage -T $(SRC_DIR)/link_app.ld -static $(VARS)
 
 # CONFIG_NO_LIBC=y: -nostdlib drops crt*, libc, libgloss and libgcc,
 # -nostdinc drops toolchain headers (newlib and gcc's own), standard
@@ -155,12 +149,13 @@ LFLAGS = $(DEVICE) -Wl,--gc-sections,--cref,-Map=$(BUILD_DIR)/$(TARGET_NAME).map
 # so gcc does not turn their loops into calls to themselves.
 ifeq ($(CONFIG_NO_LIBC),y)
 LIBC_INC = -nostdinc -isystem $(SRC_DIR)/libc/include
+LIBC_LFLAGS = -nostdlib
 CFLAGS += -ffreestanding $(LIBC_INC)
 AFLAGS += $(LIBC_INC)
-LFLAGS += -nostdlib
 else
-LFLAGS += -nostartfiles
+LIBC_LFLAGS = -nostartfiles
 endif
+LFLAGS += $(LIBC_LFLAGS)
 
 #CFLAGS +=  -O0 -ggdb
 #AFLAGS +=  -ggdb
@@ -184,25 +179,75 @@ $(AUTOCONF_H): $(CONFIG_MK)
 $(BUILD_DIR)/%.c.o: %.c | $(AUTOCONF_H)
 	@echo CC $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
-	$(CMD_PREFIX)$(CC) $(INC_FLAGS) $(CFLAGS) -c $< -o $@ 
+	$(CMD_PREFIX)$(CC) $(INC_FLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/%.s.o: %.s | $(AUTOCONF_H)
 	@echo AS $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
-	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(AFLAGS) -c  $< -o $@
+	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(AFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/%.S.o: %.S | $(AUTOCONF_H)
 	@echo AS $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
-	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(AFLAGS) -c  $< -o $@
+	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(AFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/$(TARGET_NAME).bin: $(OBJS)
+$(BUILD_DIR)/$(TARGET_NAME).bin: $(OBJS) $(SRC_DIR)/link_app.ld
 	@echo CONFIG: $(AUTOCONF_DEFS)
 	@echo LD $(BUILD_DIR)/$(TARGET_NAME).elf
 	$(CMD_PREFIX)${LD} -o $(BUILD_DIR)/$(TARGET_NAME).elf ${LFLAGS} $(OBJS)
 	$(CMD_PREFIX)${OBJCOPY} -O binary -S $(BUILD_DIR)/$(TARGET_NAME).elf $(BUILD_DIR)/$(TARGET_NAME).bin
 
 all: $(BUILD_DIR)/$(TARGET_NAME).bin
+
+# Bootloader: replaces Allwinner boot0, runs from SRAM, inits DRAM, loads the
+# application from SD. Same startup/board init as the application, built with
+# -DBOOTLOADER and its own linker script; mksunxiboot adds the eGON header.
+# Same BUILD_DIR as the application: shared sources are compiled twice with
+# different flags, so bootloader objects are named *.boot.o (x.c.boot.o).
+BOOT_NAME      = bootloader
+BOOT_EGON      = $(BUILD_DIR)/$(BOOT_NAME)_egon.bin
+MKSUNXIBOOT    = $(BUILD_DIR)/mksunxiboot
+HOSTCC        ?= gcc
+
+include $(SRC_DIR)/bootloader/Makefile
+
+BOOT_OBJS   = $(BOOT_SRC:%=$(BUILD_DIR)/%.boot.o)
+BOOT_DEPS   = $(BOOT_OBJS:.o=.d)
+BOOT_OPT   ?= -Os
+BOOT_CFLAGS = $(CFLAGS) $(BOOT_OPT) -fno-tree-loop-distribute-patterns -DBOOTLOADER
+BOOT_AFLAGS = $(AFLAGS) -DBOOTLOADER
+BOOT_LFLAGS = $(DEVICE) -Wl,--gc-sections,-Map=$(BUILD_DIR)/$(BOOT_NAME).map,--print-memory-usage \
+              -T $(SRC_DIR)/link_boot.ld -static $(LIBC_LFLAGS)
+
+$(BUILD_DIR)/%.c.boot.o: %.c | $(AUTOCONF_H)
+	@echo CC $<
+	$(CMD_PREFIX)mkdir -p $(dir $@)
+	$(CMD_PREFIX)$(CC) $(INC_FLAGS) $(BOOT_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/%.s.boot.o: %.s | $(AUTOCONF_H)
+	@echo AS $<
+	$(CMD_PREFIX)mkdir -p $(dir $@)
+	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(BOOT_AFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/$(BOOT_NAME).bin: $(BOOT_OBJS) $(SRC_DIR)/link_boot.ld
+	@echo LD $(BUILD_DIR)/$(BOOT_NAME).elf
+	$(CMD_PREFIX)${LD} -o $(BUILD_DIR)/$(BOOT_NAME).elf $(BOOT_LFLAGS) $(BOOT_OBJS)
+	$(CMD_PREFIX)${OBJCOPY} -O binary -S $(BUILD_DIR)/$(BOOT_NAME).elf $@
+
+$(MKSUNXIBOOT): $(SRC_DIR)/bootloader/mksunxiboot.c
+	@echo HOSTCC $@
+	$(CMD_PREFIX)mkdir -p $(dir $@)
+	$(CMD_PREFIX)$(HOSTCC) -O2 -o $@ $<
+
+$(BOOT_EGON): $(BUILD_DIR)/$(BOOT_NAME).bin $(MKSUNXIBOOT)
+	@echo EGON $@
+	$(CMD_PREFIX)$(MKSUNXIBOOT) $< $@
+
+boot: $(BOOT_EGON)
+
+boot-clean:
+	@echo REMOVE bootloader objects
+	$(CMD_PREFIX)rm -f $(BOOT_OBJS) $(BOOT_DEPS) $(BUILD_DIR)/$(BOOT_NAME).* $(BOOT_EGON)
 
 dis: $(BUILD_DIR)/$(TARGET_NAME).bin
 	@echo DISASSEMBLY $(BUILD_DIR)/$(TARGET_NAME).asm
@@ -229,12 +274,12 @@ submodules:
 	@echo SUBMODULES
 	git submodule update --init
 
-#SD card
-$(SD_IMAGE): all
+#SD card: bootloader at 128 KB (BROM), raw application image at sector 32800
+# (16400 KB, header from board_start.s)
+$(SD_IMAGE): all boot
 	@echo SD $(SD_IMAGE)
-	$(CMD_PREFIX)$(SRC_DIR)/bootloader/mkimage -T sunxi_toc1 -d $(SRC_DIR)/bootloader/toc1_D1H.cfg $(BUILD_DIR)/$(TARGET_NAME)_sd.bin
-	$(CMD_PREFIX)dd if=$(SRC_DIR)/bootloader/$(BOOTLOADER_NAME) of=$(SD_IMAGE) bs=8192 seek=16
-	$(CMD_PREFIX)dd if=$(BUILD_DIR)/$(TARGET_NAME)_sd.bin of=$(SD_IMAGE) bs=512 seek=32800
+	$(CMD_PREFIX)dd if=$(BOOT_EGON) of=$(SD_IMAGE) bs=8192 seek=16
+	$(CMD_PREFIX)dd if=$(BUILD_DIR)/$(TARGET_NAME).bin of=$(SD_IMAGE) bs=512 seek=32800
 
 sd: $(SD_IMAGE)
 
@@ -247,5 +292,6 @@ sd-clean:
 	$(CMD_PREFIX)rm -rf $(SD_IMAGE)
 
 -include $(DEPS)
+-include $(BOOT_DEPS)
 
-.PHONY: all clean
+.PHONY: all clean boot boot-clean
