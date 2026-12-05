@@ -37,6 +37,11 @@
 #define DMAC_CFG_SRC(drq, mode, burst, width)  DMAC_CFG(drq, mode, burst, width)
 #define DMAC_CFG_DST(drq, mode, burst, width)  (DMAC_CFG(drq, mode, burst, width) << 16)
 
+/* IRQ flags, per channel */
+#define DMAC_IRQ_HALF   BV(0)
+#define DMAC_IRQ_PKG    BV(1)
+#define DMAC_IRQ_QUEUE  BV(2)
+
 /* Descriptor in memory, 4 byte aligned, 32 bit addresses */
 struct dmac_desc {
 	uint32_t cfg;
@@ -47,7 +52,11 @@ struct dmac_desc {
 	uint32_t link;
 };
 
+typedef void (*dmac_handler_t)(int ch, uint32_t flags, void *arg);
+
 void dmac_init(void);
+void dmac_irq(int ch, uint32_t flags, dmac_handler_t fn, void *arg);
+void dmac_desc_memcpy(struct dmac_desc *d, void *dst, const void *src, uint32_t len);
 void dmac_start(int ch, struct dmac_desc *desc);
 void dmac_stop(int ch);
 int  dmac_busy(int ch);

@@ -13,6 +13,7 @@ Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t11
 - SD support
 - dcache
 - own bootloader
+- DMA
 
 
 ## Executed at hardware such as:
@@ -183,8 +184,6 @@ https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
 https://whycan.com/t_11784.html <br>
 
 ## TODO
-- DMA: memory to memory, polling (`dma` command)
-- DMA: interrupts, linked descriptors
 - Audio codec + DMA: sound
 - Saund in doom
 - Cleanup: compile warnings, unused code, one driver style
