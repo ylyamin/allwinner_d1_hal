@@ -159,7 +159,6 @@ https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
 https://whycan.com/t_11784.html <br>
 
 ## TODO
-- Saund in doom
 - Cleanup: compile warnings, unused code, one driver style
 - license GPL-3
 - UART: TX by IRQ / DMA instead of blocking
@@ -167,10 +166,12 @@ https://whycan.com/t_11784.html <br>
 - Timer: timer IRQ, delete unused `timer.c`
 - G2D: more functions, PNG and alpha channel
 - LCD: double buffered output
-- USB: EHCI/OHCI auto switch
-- Library `*.a` and external applications
-- FreeRTOS
 - PWM: LCD backlight
+- USB: EHCI/OHCI auto switch
 - Watchdog: `reboot` command
 - thermal efuse
+- Library `*.a` and external applications
+- FreeRTOS
+
+
 

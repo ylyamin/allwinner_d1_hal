@@ -13,6 +13,7 @@
 #include <g2d.h>
 #ifdef CONFIG_USE_AUDIO
 #include <audio.h>
+#include "doom_music.h"
 #endif
 
 extern tlsf_t mem_pool;
@@ -152,6 +153,8 @@ static void doom_sound_pump(void)
             snd_ring[2 * w]     = s[2 * i];
             snd_ring[2 * w + 1] = s[2 * i + 1];
         }
+        /* add music to the same 512 frames (chunk never wraps in the ring) */
+        music_render(&snd_ring[2 * (snd_wr & (SND_RING - 1))], SND_CHUNK);
         /* samples must be in the ring before the IRQ sees the new snd_wr */
         __asm__ volatile("" ::: "memory");
         snd_wr += SND_CHUNK;
@@ -291,6 +294,7 @@ void doom_task_run(void)
 
 #ifdef CONFIG_USE_AUDIO
     snd_wr = snd_rd = snd_frac = 0;
+    music_reset();
     doom_sound_pump();
     audio_start(doom_sound_fill);
 #endif

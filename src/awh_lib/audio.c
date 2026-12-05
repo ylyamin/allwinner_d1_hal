@@ -43,7 +43,7 @@ static audio_fill_t fill_fn;
 static volatile int next;
 static volatile int irq_cnt;
 static volatile int stopping;
-static int volume = 100;
+static int volume = 90;
 
 #ifdef AUDIO_AMP
 static struct gpio_t amp_gpio[] = {
