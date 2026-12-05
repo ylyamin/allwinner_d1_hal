@@ -11,6 +11,9 @@
 #ifdef CONFIG_USE_DMAC
 #include <dmac.h>
 #endif
+#ifdef CONFIG_USE_AUDIO
+#include <audio.h>
+#endif
 
 void cmd_help(void);
 extern void logo(void);
@@ -29,6 +32,9 @@ commands_t commands[] = {
 #endif
 #ifdef CONFIG_USE_DMAC
     {.cmd = "dma",      .hlp = "DMA memcpy test", .func = dmac_test, },
+#endif
+#ifdef CONFIG_USE_AUDIO
+    {.cmd = "beep",     .hlp = "audio 1 kHz test", .func = audio_test, },
 #endif
 };
 

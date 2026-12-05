@@ -25,6 +25,7 @@ uint32_t ccu_tcon_get_clk(void);
 
 void ccu_uart_enable(UART_TypeDef *uart);
 void ccu_twi_enable(TWI_TypeDef *twi);
+void ccu_audio_enable(void);
 
 void ccu_video0_pll_set(uint8_t n, uint8_t m);
 void ccu_video1_pll_set(uint8_t n, uint8_t m);

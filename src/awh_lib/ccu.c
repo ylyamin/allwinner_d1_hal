@@ -376,6 +376,14 @@ static void ccu_audio1_pll_set(void)
 	}
 }
 
+void ccu_audio_enable(void)
+{
+	ccu_audio1_pll_set();
+	CCU->AUDIO_CODEC_DAC_CLK_REG = BV(31) | (2 << 24) | (0 << 8) | (25 - 1); // src = audio1(div5) 614.4MHz, n=1, m=25: 24.576MHz
+	CCU->AUDIO_CODEC_BGR_REG |= BV(16);
+	CCU->AUDIO_CODEC_BGR_REG |= BV(0);
+}
+
 static void ccu_peri0_pll_set(void)
 {
 	// default AUDIO1 3072MHz

@@ -10,11 +10,10 @@ Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t11
 - USB Host with support USB 2.0/1.0 Keyboard, Mouse
 - TWI (I2C) supported AXP228 Power management chip
 - UART, GPIO
-- SD support
-- dcache
-- own bootloader
-- DMA
-
+- SD scard upport
+- dcache, DMA
+- lightwait bootloader
+- audio
 
 ## Executed at hardware such as:
 - [ClockworkPi DevTerm R-01](https://www.clockworkpi.com/home-devterm)
@@ -39,16 +38,7 @@ dd if=image/<platform>_sd_image.img of=/dev/sdb
 
 ## Run
 Configure UART adapter to 115200 baud rate, 8N1 (screen /dev/ttyUSB0 115200).<br>
-Insert flashed SD card to device OR flash by XFEL and power on, should see at the end of output like this:
-```
-[INF]:  \ | /
-[INF]:  - Allwinner D1 HAL [ver: 0.0.1-5-gd69c9f1]
-[INF]:  / | \
-[INF]:  SoC: D1H
-[INF]:  Platform: ClockworkPi Devterm R-01
-[DBG]:irq_init
-[DBG]:twi_init
-```
+Insert flashed SD card to device OR flash by XFEL and power on
 
 ## Environment
 Tested on Ubuntu 22.04.3 64x.
@@ -101,9 +91,9 @@ make submodules
 
 Board configuration is selected in [src/config.mk](src/config.mk), one option per group (Linux-like `CONFIG_xxx=y`, exported to C as `build/autoconf.h`):
 ```make
-CONFIG_SOC_D1H=y            # CONFIG_SOC_D1H | CONFIG_SOC_D1S
-CONFIG_PLATFORM_DEVTERM=y   # CONFIG_PLATFORM_DEVTERM | CONFIG_PLATFORM_UCONSOLE | CONFIG_PLATFORM_SIPEED
-CONFIG_LCD_MIPI=y           # CONFIG_LCD_LVDS | CONFIG_LCD_MIPI | CONFIG_LCD_RGB
+CONFIG_SOC_D1H=y            # _D1H | _D1S
+CONFIG_PLATFORM_DEVTERM=y   # _DEVTERM | _UCONSOLE | _SIPEED
+CONFIG_LCD_MIPI=y           # _LVDS | _MIPI | _RGB
 ```
 Options can also be overridden from the command line, e.g. `make CONFIG_LCD_MIPI= CONFIG_LCD_RGB=y`.
 
@@ -153,24 +143,9 @@ Should see at the output like this:
 ```
 +---                                                    ---+
 |  T-Head Debugger Server (Build: Oct 21 2022)             |
-   User   Layer Version : 5.16.05
-   Target Layer version : 2.0
-|  Copyright (C) 2022 T-HEAD Semiconductor Co.,Ltd.        |
-+---                                                    ---+
-
-...
-GDB connection command for CPUs(CPU0):
-        target remote 127.0.0.1:1025
-...
-
-0x000000000000a22a in ?? ()
-Restoring binary file build/app.bin into memory (0x40000000 to 0x40600000)
 ```
 
 ## Hardware details
-- [Sipeed Lichee RV + Dock](https://wiki.sipeed.com/hardware/en/lichee/RV/Dock.html)
-- Lichee RV Dock extension LCD adapter board
-- 4.3 RGB LCD Display (043026-N6(ML)) with IC ST7001s (SPI)
 - FTDI 2248-c USB/UART adapter
 - Sipeed RV-Debugger Plus
 - MicroSD_Sniffer
@@ -198,4 +173,5 @@ https://whycan.com/t_11784.html <br>
 - FreeRTOS
 - PWM: LCD backlight
 - Watchdog: `reboot` command
+- thermal efuse
 

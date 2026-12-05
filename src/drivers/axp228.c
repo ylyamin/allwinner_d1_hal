@@ -168,6 +168,17 @@ void axp_LCD_control(TWI_TypeDef *twi, int on_off)
         axp_set_reg(twi, DCDC_CNTRL_REG, axp_get_reg(twi, DCDC_CNTRL_REG) & ~(DCDC3_Enable | ALDO2_Enable));
 }
 
+void axp_audio_control(TWI_TypeDef *twi, int on_off)
+{
+    if (on_off)
+    {
+        axp_set_reg(twi, ALDO1_Voltage_REG, 0x1A); // 0.7V + 26 * 0.1V = 3.3V
+        axp_set_reg(twi, DCDC_CNTRL_REG, axp_get_reg(twi, DCDC_CNTRL_REG) |  ALDO1_Enable);
+    }
+    else
+        axp_set_reg(twi, DCDC_CNTRL_REG, axp_get_reg(twi, DCDC_CNTRL_REG) & ~ALDO1_Enable);
+}
+
 void axp_USB_control(TWI_TypeDef *twi, int on_off)
 {
     if (on_off)

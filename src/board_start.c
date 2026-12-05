@@ -11,6 +11,7 @@
 #include <twi.h>
 #include <cache.h>
 #include <dmac.h>
+#include <audio.h>
 
 extern void main(void);
 
@@ -85,6 +86,10 @@ void board_start(void)
 
 #ifdef CONFIG_USE_TWI
 	twi_init(TWI0, 400000);
+#endif
+
+#ifdef CONFIG_USE_AUDIO
+	audio_init();
 #endif
 
 #endif /* BOOTLOADER */
