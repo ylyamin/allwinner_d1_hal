@@ -289,38 +289,6 @@ static void dphy_update_BVs(unsigned long reg, uint32_t mask, uint32_t val)
 }
 
 /*
- * Bit rate of one lane the D-PHY PLL really makes for this timing:
- * 24 MHz * n / div, from sun50i_a100_mipi_dphy_tx_power_on().
- * div limits the VCO frequency to around 2 GHz:
- * div = 16 >> order_base_2(DIV_ROUND_UP(symbol_rate, 264 MHz))
- * n is rounded down, the result is never above the requested rate.
- *
- * 54.465 MHz * 24 / 4 = 326.79 Mbps -> div = 8, n = 108 -> 324 Mbps
- */
-uint32_t dsi_get_lane_rate(const timing_t *timing, uint32_t *pll_n, uint32_t *pll_div)
-{
-	if (timing->dsi_lanes == 0)
-		return 0;
-
-	uint32_t hosc = ccu_clk_hosc_get();
-	uint32_t rate = (uint64_t)timing->pixclk * timing->dsi_bpp / timing->dsi_lanes;
-	uint32_t ratio = DIV_ROUND_UP((uint64_t)rate, 264000000U);
-	uint32_t div = 16;
-
-	for (uint32_t i = 1; i < ratio && div > 1; i <<= 1)
-		div >>= 1;
-
-	uint32_t n = (uint64_t)rate * div / hosc;
-
-	if (pll_n)
-		*pll_n = n;
-	if (pll_div)
-		*pll_div = div;
-
-	return hosc / div * n;
-}
-
-/*
  * phy-sun6i-mipi-dphy.c: sun6i_dphy_tx_power_on() with the
  * sun50i-a100 variant (allwinner,sun20i-d1-mipi-dphy).
  */

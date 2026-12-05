@@ -12,6 +12,7 @@
 #include <gr.h>
 #include <g2d.h>
 #include <de.h>
+#include <tcon_lcd.h>
 #ifdef CONFIG_USE_TWI
 #include <twi.h>
 #endif
@@ -45,6 +46,7 @@ commands_t commands[] = {
     {.cmd = "gr",       .hlp = "drawing self check", .func = gr_test, },
     {.cmd = "g2d",      .hlp = "G2D rotate 90 check", .func = g2d_test, },
     {.cmd = "de",       .hlp = "display mixer state", .func = de_test, },
+    {.cmd = "tcon",     .hlp = "LCD timing controller state", .func = tcon_lcd_test, },
 #ifdef CONFIG_USE_TWI
     {.cmd = "twi",      .hlp = "TWI0 bus scan", .func = twi_test, },
 #endif

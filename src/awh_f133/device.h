@@ -2250,7 +2250,8 @@ typedef struct TCON_LCD_Type
     volatile uint32_t LCD_LVDS_IF_REG;                /*!< Offset 0x084 LCD LVDS Configure Register */
     volatile uint32_t LCD_IO_POL_REG;                 /*!< Offset 0x088 LCD IO Polarity Register */
     volatile uint32_t LCD_IO_TRI_REG;                 /*!< Offset 0x08C LCD IO Control Register */
-             uint32_t reserved_0x090 [0x001B];
+             uint32_t reserved_0x090 [0x001A];
+    volatile uint32_t LCD_ECC_FIFO_REG;               /*!< Offset 0x0F8 LCD ECC FIFO Register, bit 3 enable (DSI) */
     volatile uint32_t LCD_DEBUG_REG;                  /*!< Offset 0x0FC LCD Debug Register */
     volatile uint32_t LCD_CEU_CTL_REG;                /*!< Offset 0x100 LCD CEU Control Register */
              uint32_t reserved_0x104 [0x0003];
@@ -3254,5 +3255,19 @@ typedef struct {
 #define DE_MUX_ASE           ((DE_ASE_TypeDef *)DE_MUX_ASE_BASE)
 #define DE_MUX_FCC           ((DE_FCC_TypeDef *)DE_MUX_FCC_BASE)
 #define DE_MUX_DCSC          ((DE_CSC_TypeDef *)DE_MUX_DCSC_BASE)
+
+/*
+ * @brief TCON_TOP: routes DE to TCON, DSI clock gate
+ */
+typedef struct TCON_TOP_Type
+{
+             uint32_t reserved_0x000 [0x0007];
+    volatile uint32_t TCON_TOP_PORT_SEL;              /*!< Offset 0x01C DE0/DE1 to TCON select */
+    volatile uint32_t TCON_TOP_GATE_SRC;              /*!< Offset 0x020 Clock gate, bit 16 DSI */
+} TCON_TOP_TypeDef;
+
+#define TCON_TOP_BASE ((uintptr_t) 0x05460000)
+#define TCON_TOP ((TCON_TOP_TypeDef *) TCON_TOP_BASE)
+
 
 #endif /* HEADER_00003039_INCLUDED */

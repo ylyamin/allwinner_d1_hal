@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * File: tcon_lcd.h
+ * Author: ylyamin
  */
 #ifndef TCON_LCD_H_
 #define TCON_LCD_H_
@@ -34,5 +36,8 @@ typedef struct{
 void tcon_lcd_init(timing_t timing);
 void tcon_lcd_enable(void);
 void tcon_lcd_disable(void);
-void tcon_dump_regs(void);
+void tcon_lcd_test(void);
+
+/* DSI lane bit rate the D-PHY PLL makes, used by TCON and DSI host */
+uint32_t dsi_get_lane_rate(const timing_t *timing, uint32_t *pll_n, uint32_t *pll_div);
 #endif

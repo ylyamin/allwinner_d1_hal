@@ -186,20 +186,16 @@ https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
 https://whycan.com/t_11784.html <br>
 
 ## TODO
-- Cleanup: compile warnings, unused code, one driver style
-- license GPL-3
+- tcon one file
 - what toolchain better
 - UART: TX by IRQ instead of blocking
 - SD: SMHC internal DMA instead of FIFO
-- Timer: timer IRQ, delete unused `timer.c` ?
 - G2D: more functions, PNG ? and alpha channel
 - LCD: double buffered output
 - PWM: LCD backlight
-- USB: EHCI/OHCI auto switch
 - Watchdog: `reboot` command
-- thermal efuse
-- tcon one file
-- pipe to display buffers
+- pipes to display buffers
+- USB: EHCI/OHCI auto switch
 - Library `*.a` and external applications ?
 - FreeRTOS
 

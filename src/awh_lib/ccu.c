@@ -91,8 +91,16 @@ void ccu_lvds_enable(void)
 
 void ccu_tcon_lcd_enable(void)
 {
+	CCU->TCONLCD_BGR_REG &= ~BV(16);	// reset pulse
+	delay_us(10);
 	CCU->TCONLCD_BGR_REG |= BV(16);
 	CCU->TCONLCD_BGR_REG |= BV(0);
+}
+
+void ccu_dpss_top_enable(void)
+{
+	CCU->DPSS_TOP_BGR_REG |= BV(16);	// deassert reset
+	CCU->DPSS_TOP_BGR_REG |= BV(0);		// enable clock
 }
 
 uint32_t ccu_tcon_get_clk(void)
