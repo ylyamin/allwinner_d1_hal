@@ -2,14 +2,7 @@
  * File: tlsf_port.c
  * Author: ylyamin
  *
- * Builds the tlsf submodule without libc / libgcc, without patching it:
- *  - printf      -> small_printf
- *  - tlsf_assert -> log + halt (instead of libc assert/abort)
- *  - ffs/fls     -> tlsf's generic C fallback. The C906 has no Zbb, so the
- *                   gcc builtins would become calls to libc ffs() and
- *                   libgcc __clzdi2. tlsf selects its gcc branch only when
- *                   __GNUC_PATCHLEVEL__ is defined; undefining it here
- *                   makes it use the generic implementation.
+ * tlsf without libc / libgcc
  */
 #include <limits.h>
 #include <stddef.h>

@@ -1,32 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
  * File: dram.c
- * DRAM controller init for Allwinner D1H (DDR3) / D1s (DDR2 in package).
+ * DRAM init for Allwinner D1H (DDR3) / D1s (DDR2), based on
+ * https://github.com/smaeul/sun20i_d1_spl/blob/mainline/drivers/dram/sun20iw1p1/lib-dram/mctl_hal.c
  *
- * Port of lib-dram/mctl_hal.c from sun20i_d1_spl (GPL-2.0+):
- *   https://github.com/smaeul/sun20i_d1_spl/blob/mainline/drivers/dram/sun20iw1p1/lib-dram/mctl_hal.c
- * which is a reconstruction of Allwinner's boot0 DRAM library.
- *
- * NOTE: this file is GPL-2.0+, the rest of the project is Apache-2.0.
- * A firmware binary that links it must be distributed under GPLv3.
- *
- * Changes from the reference:
- *  - project style: rd32()/wr32(), delay_us(), LOG_*(), static helpers
- *  - board parameters taken from the dram_para block (offset 0x38) of the
- *    Allwinner boot0 binaries this project used before its own bootloader
- *    (boot0_sdcard_sun20iw1p1{,_d1s}.bin, see git history of src/bootloader)
- *  - removed functions the reference never calls (bit_delay_compensation,
- *    set_master_priority_pad, ccm_*_sscg, FPGA mctl_init, PMU stubs)
- *  - only DDR2 (D1s) and DDR3 (D1H): LPDDR2/LPDDR3/unknown-type paths
- *    removed, address remap reduced to the 3 tables these paths reach
- *  - "ZQ value" debug print reads aligned 0x3000170 (was 0x3000172)
- *  - for DDR2/DDR3 logic, register values and order are unchanged; two
- *    suspicious spots of the reference are kept as-is, marked "XXX reference"
- *
- * Must run before anything uses DRAM: from SRAM, i.e. in the bootloader
- * (src/bootloader), after clocks and UART are up.
- *
- * API:  unsigned int dram_init(void);   returns DRAM size in MB, 0 on error
+ * unsigned int dram_init(void): returns DRAM size in MB, 0 on error
  */
 #include <stdint.h>
 #include <string.h>
@@ -34,7 +12,6 @@
 #include "ccu.h"
 #include "log.h"
 
-/* Register access, argument order as in the reference: wr32(addr, value) */
 #define rd32(a)     (*(volatile uint32_t *)(uintptr_t)(a))
 #define wr32(a, v)  (*(volatile uint32_t *)(uintptr_t)(a) = (uint32_t)(v))
 
@@ -64,12 +41,10 @@ typedef struct {
 	uint32_t dram_tpr10;
 	uint32_t dram_tpr11;
 	uint32_t dram_tpr12;
-	uint32_t dram_tpr13;    /* feature flags, see users below */
+	uint32_t dram_tpr13;
 } dram_para_t;
 
-/* ------------------------------------------------------------------ */
-/* Board parameters (from the Allwinner boot0 binaries, see above)     */
-/* ------------------------------------------------------------------ */
+/* Board parameters (from Allwinner boot0) */
 
 #if defined(CONFIG_SOC_D1S)
 /* D1s: 64 MB DDR2 in package */
@@ -105,12 +80,10 @@ static const dram_para_t dram_para_default = {
 };
 #endif
 
-/* ------------------------------------------------------------------ */
-
 static void dram_vol_set(dram_para_t *para)
 {
 	uint32_t reg;
-	uint32_t vol = 25;   /* XXX reference: picks 47 for DDR2, then overrides to 25 */
+	uint32_t vol = 25;
 	(void)para;
 
 	reg  = rd32(0x3000150);
@@ -207,7 +180,7 @@ static uint32_t auto_cal_timing(uint32_t time, uint32_t freq)
 	return t / 1000 + ((t % 1000) != 0 ? 1 : 0);
 }
 
-/* Calculate (or take from tpr0..2) all timings and program DRAMTMGx, PITMG, refresh */
+/* DRAM timings */
 static void auto_set_timing_para(dram_para_t *para)
 {
 	uint32_t freq  = para->dram_clk;
@@ -238,10 +211,10 @@ static void auto_set_timing_para(dram_para_t *para)
 
 		if (type == 3) {            /* DDR3 */
 			trfc  = auto_cal_timing( 350, frq2);
-			trefi = auto_cal_timing(7800, frq2) / 32 + 1; /* XXX reference */
+			trefi = auto_cal_timing(7800, frq2) / 32 + 1; /* XXX */
 			twr   = auto_cal_timing(   8, frq2);
 			trcd  = auto_cal_timing(  15, frq2);
-			twtr  = twr + 2;                              /* XXX reference */
+			twtr  = twr + 2;                              /* XXX */
 			if (twr < 2) twtr = 2;
 			twr = trcd;
 			if (trcd < 2) twr = 2;
@@ -358,9 +331,9 @@ static void auto_set_timing_para(dram_para_t *para)
 		mr3  = 0;
 		break;
 	}
-	trtp = 4; /* reference computes max(trtp, tcl - trp + 2), then overrides with 4 */
+	trtp = 4;
 
-	/* Mode registers: keep values given in para unless upper half is 0 */
+	/* Mode registers */
 	if ((para->dram_mr0 & 0xffff0000) == 0) para->dram_mr0 = mr0;
 	if ((para->dram_mr1 & 0xffff0000) == 0) para->dram_mr1 = mr1;
 	if ((para->dram_mr2 & 0xffff0000) == 0) para->dram_mr2 = mr2;
@@ -541,9 +514,7 @@ static void mctl_com_init(dram_para_t *para)
 	}
 }
 
-/* Address/command line remapping. Reference: table by efuse
- * ((SID 0x228 >> 8) & 0x4, only 0 or 4 -> always its default table 1),
- * table 7 if tpr13 bits 18-19 set, and DDR2 always table 6. */
+/* Address/command line remapping */
 static void mctl_phy_ac_remapping(dram_para_t *para)
 {
 	static const uint8_t cfg1[22] = {  1,  9,  3,  7,  8, 18,  4, 13,  5,  6, 10,
@@ -829,7 +800,7 @@ static void mctl_vrefzq_init(dram_para_t *para)
 	}
 }
 
-/* One full controller init (done up to 3 times: ranks/width, size, final) */
+/* Controller init */
 static uint32_t mctl_core_init(dram_para_t *para)
 {
 	mctl_sys_init(para);
@@ -840,7 +811,7 @@ static uint32_t mctl_core_init(dram_para_t *para)
 	return mctl_channel_init(para);
 }
 
-/* Probe address lines for mirrors: rows, BA2, page size per rank -> dram_para1/2 */
+/* Auto scan DRAM size */
 static int auto_scan_dram_size(dram_para_t *para)
 {
 	uint32_t rval, i, j, rank, maxrank, offs, mc_work_mode;
@@ -963,7 +934,7 @@ static int auto_scan_dram_size(dram_para_t *para)
 		rank++;
 		if (rank != maxrank) {
 			if (rank == 1) {
-				/* XXX reference: 0x3202000/4, likely meant 0x3102000/4 */
+				/* XXX 0x3102000 ? */
 				rval  = rd32(0x3202000);
 				rval &= 0xfffff003;
 				rval |= 0x000006f0;
@@ -991,7 +962,7 @@ static int auto_scan_dram_size(dram_para_t *para)
 	return 1;
 }
 
-/* Init with DQS probe mode and two ranks, read back ranks and DQ width */
+/* Auto scan ranks and DQ width */
 static int auto_scan_dram_rank_width(dram_para_t *para)
 {
 	uint32_t s1 = para->dram_tpr13;
@@ -1012,7 +983,7 @@ static int auto_scan_dram_rank_width(dram_para_t *para)
 	return 1;
 }
 
-/* Find topology: ranks/width (unless tpr13 bit 14), size (unless bit 0) */
+/* Auto scan DRAM config */
 static int auto_scan_dram_config(dram_para_t *para)
 {
 	if ((para->dram_tpr13 & (1 << 14)) == 0 && auto_scan_dram_rank_width(para) == 0) {
@@ -1054,7 +1025,6 @@ static uint32_t init_dram(dram_para_t *para)
 		LOG_D("dram: ZQ reg 0x3000170 = 0x%08x", rd32(0x3000170));
 	}
 
-	/* No PMU control here: internal DRAM supply setting */
 	dram_vol_set(para);
 
 	/* topology auto detection */
@@ -1073,7 +1043,7 @@ static uint32_t init_dram(dram_para_t *para)
 		return 0;
 	}
 
-	/* size: preset in dram_para2 bit 31 + bits 16-30, else from controller */
+	/* DRAM size */
 	if (para->dram_para2 & 0x80000000) {
 		mem_size = (para->dram_para2 & 0x7fff0000) >> 16;
 	} else {
@@ -1098,7 +1068,7 @@ static uint32_t init_dram(dram_para_t *para)
 
 	wr32(0x3103140, rd32(0x3103140) | (1U << 31));
 	if (para->dram_tpr13 & (1 << 8))
-		wr32(0x31030b8, rd32(0x3103140) | 0x300);  /* XXX reference: reads 0x3103140 */
+		wr32(0x31030b8, rd32(0x3103140) | 0x300);  /* XXX */
 
 	rc = rd32(0x3103108);
 	if (para->dram_tpr13 & (1 << 16))

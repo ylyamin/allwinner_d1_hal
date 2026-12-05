@@ -1,8 +1,6 @@
 /*
  * File: board_start.c
  * Author: ylyamin
- * Board init shared by application and bootloader (-DBOOTLOADER),
- * called from Reset_Handler in board_start.s.
  */
 #include <config.h>
 #include <platform.h>
@@ -62,8 +60,7 @@ void board_start(void)
 	init_printf(NULL,uart_putc);
 	logo();
 
-/* Bootloader: only ccu, uart, logo; interrupts stay off (exceptions still
- * reach trap_func), no D-cache, TWI, PMP or MMU */
+/* Bootloader: only ccu, uart, logo */
 #ifndef BOOTLOADER
 	irq_init();
 

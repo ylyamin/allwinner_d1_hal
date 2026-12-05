@@ -50,9 +50,7 @@ void usb_hw_init(void)
 #endif
 }
 
-/* D-cache maintenance for the USB controller (EHCI or OHCI port calls these
- * around every descriptor/buffer the controller reads or writes; strong
- * versions of the weak no-ops in ehci.c / ohci.c) */
+/* tinyusb D-cache hooks */
 bool hcd_dcache_clean(void const *addr, uint32_t size)
 {
 	dcache_clean((void *)addr, size);

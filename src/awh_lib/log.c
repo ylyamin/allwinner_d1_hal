@@ -18,7 +18,7 @@ int small_printf(const char *fmt, ...)
 
 #ifndef BOOTLOADER
     va_list va2;
-    va_copy(va2, va);   /* tfp_format consumes va, the display needs its own copy */
+    va_copy(va2, va);
 #endif
 
     tfp_format(stdout_putp, stdout_putf, fmt, va); //print to uart

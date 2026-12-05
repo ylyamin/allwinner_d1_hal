@@ -1,31 +1,14 @@
-/*
- * Allwinner D1/F133 bare-metal linker script.
- * No libc, no libgcc, no C++ (no ctors/dtors, no exception tables).
- *
- * The image is loaded straight to RAM (xfel or boot0), so there is no
- * ROM -> RAM copy: .data is used where it was loaded.
- *
- * Symbols used by code:
- *   Reset_Handler                    entry point (.startup0, must be first)
- *   __stack                          initial sp (top of RAM)
- *   __bss_start__, __bss_end__       zeroed by board_start.s
- *   __ramnc_start__, __ramnc_end__   zeroed by board_start.s
- *   __HeapBase, __HeapLimit          tlsf pool (main.c)
- *
- * Note: __global_pointer$ is not defined, so the linker does no gp
- * relaxation (board_start.s sets gp = 0).
- */
+/* Allwinner D1 application linker script */
 
 MEMORY
 {
-	RAM  : ORIGIN = 0x40000000, LENGTH = 16M  /* boot0 can't load more than ~16.7M */
-	USB  : ORIGIN = 0x41000000, LENGTH = 10M  /* tinyusb DMA buffers (.ramnc) */
+	RAM  : ORIGIN = 0x40000000, LENGTH = 16M
+	USB  : ORIGIN = 0x41000000, LENGTH = 10M
 	HEAP : ORIGIN = 0x42000000, LENGTH = 30M
 }
 
 ENTRY(Reset_Handler)
 
-/* Minimum free space required between end of .noinit and top of RAM */
 __stack_size = 64K;
 
 SECTIONS
@@ -46,7 +29,6 @@ SECTIONS
 		*(.data .data.* .sdata .sdata.*)
 	} > RAM
 
-	/* bytes the bootloader has to load (image header in board_start.s) */
 	__image_size = . - ORIGIN(RAM);
 
 	.bss (NOLOAD) : ALIGN(64)

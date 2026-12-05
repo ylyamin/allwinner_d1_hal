@@ -1,19 +1,19 @@
 # Overview
 
 HAL (Hardware Abstraction Layer) for [Allwinner D1H](https://d1.docs.aw-ol.com/en/)/D1s/F133 RISC-V SOC.<br>
-Is minimal bare-metal library could be used to run own OS or whatever. A dependency-free no libc, no libgcc, register-level C library.<br>
-Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t113), [p-boot](https://github.com/davidwed/p-boot) and [hftrx](https://github.com/ua1arn/hftrx) projects.
+Is minimal bare-metal library could be used to run own OS or whatever. A dependency-free no libc, register-level C library.<br>
+Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t113), [p-boot](https://github.com/davidwed/p-boot) and [hftrx_tinyusb](https://github.com/ua1arn/hftrx_tinyusb) projects.
 
-## Features
 - You can play DOOM on this!
 ![Lichee_RV_doom](documentation/Pics/Lichee_RV_doom.jpg)
 - Working graphics with LCD MIPI DSI/LVDS/RGB
 - USB Host with support USB 2.0/1.0 Keyboard, Mouse
 - TWI (I2C) supported AXP228 Power management chip
 - UART, GPIO
+- SD support
+- dcache
+- own bootloader
 
-## Details
-- UART output is blocking 
 
 ## Executed at hardware such as:
 - [ClockworkPi DevTerm R-01](https://www.clockworkpi.com/home-devterm)
@@ -183,12 +183,17 @@ https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
 https://whycan.com/t_11784.html <br>
 
 ## TODO:
-- Audio
-- Do as library and external main function
+- DMA
+- Audio codec to produce sound
+- UART output is blocking change to IRQ
+- change license to GPT-3
+- clean compiling errors
+- G2D more functions
+- PNG and Alpha channel
 - ehci/ohci auto switch
 - LCD output double buffered
-- FreeRTOS ?
-- PNG
-- clean errors
+- Do as library *.a and external appliations
+- FreeRTOS
 - Changelog
-- figure out license
+
+d1/all https://github.com/smaeul/linux

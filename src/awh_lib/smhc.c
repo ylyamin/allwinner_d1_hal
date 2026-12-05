@@ -1,8 +1,6 @@
 /*
  * File: smhc.c
- * SD card driver for SMHC0 (Synopsys DesignWare MMC derivative).
- * Data goes through the controller FIFO by CPU (no IDMAC), so D-cache
- * needs no maintenance.
+ * SD card driver, SMHC0
  */
 #include <string.h>
 #include "platform.h"
@@ -49,7 +47,7 @@
 #define CTRL_DMA_RST       BV(2)
 #define CTRL_FIFO_AHB      BV(31)   /* FIFO accessed by CPU */
 
-/* Response types: R1/R6/R7 = SHORT|CRC, R1b = +BUSY, R2 = LONG|CRC, R3 = SHORT */
+/* Response types */
 #define RESP_NONE   0
 #define RESP_SHORT  BV(0)
 #define RESP_LONG   BV(1)
@@ -65,7 +63,7 @@
 #define TIMEOUT_US  500000
 
 static struct gpio_t smhc_gpio[] = {
-	{ .gpio = GPIOF, .pin = BV(6), .mode = GPIO_MODE_INPUT, .pupd = GPIO_PUPD_UP },   /* card detect, low = card */
+	{ .gpio = GPIOF, .pin = BV(6), .mode = GPIO_MODE_INPUT, .pupd = GPIO_PUPD_UP },   /* card detect */
 	{ .gpio = GPIOF, .pin = 0x3f,  .mode = GPIO_MODE_FNC2,  .pupd = GPIO_PUPD_UP, .drv = GPIO_DRV_3 }, /* PF0-PF5 */
 };
 
@@ -78,11 +76,9 @@ enum smhc_card_t {
 static enum smhc_card_t card_type;
 static uint32_t card_rca;
 static uint32_t card_sectors;
-static uint32_t card_freq;      /* requested card clock, Hz */
+static uint32_t card_freq;
 static uint32_t resp[4];
 static uint8_t  buf64[64] __attribute__((aligned(4)));
-
-/* ---------- low level ---------- */
 
 static void smhc_reset(void)
 {
@@ -116,8 +112,6 @@ static int smhc_clock_set(uint32_t freq)
 	if (freq <= 400000) { src = 0; src_clk = ccu_clk_hosc_get(); }       /* 24 MHz */
 	else                { src = 1; src_clk = ccu_perip_x1_clk_get(); }   /* 600 MHz */
 
-	/* Module clock first (source, N = M = 1): the controller executes
-	 * "update clock" commands in this clock domain, without it they hang */
 	CCU->SMHC0_CLK_REG = BV(31) | (src << 24);
 	delay_us(10);
 
@@ -222,18 +216,16 @@ static int smhc_acmd(uint32_t idx, uint32_t arg, uint32_t rtype,
 	return smhc_cmd(idx, arg, rtype, data, data ? 1 : 0, blk_sz, 0);
 }
 
-/* ---------- card setup ---------- */
-
-/* SD high speed (50 MHz) needs CMD6 switch; otherwise 25 MHz max */
+/* High speed 50 MHz if card supports it, else 25 MHz */
 static void smhc_set_speed(void)
 {
 	uint32_t freq = 25000000;
 
-	/* SCR: byte 0 low nibble = SD_SPEC, CMD6 exists since SD 1.10 (spec >= 1) */
+	/* SCR: SD_SPEC */
 	if (smhc_acmd(51, 0, R1, buf64, 8) == SMHC_OK && (buf64[0] & 0x0f) >= 1) {
-		/* Check mode: group 1 function 1 (high speed) supported? byte 13 bit 1 */
+		/* CMD6 check: high speed supported */
 		if (smhc_cmd(6, 0x00fffff1, R1, buf64, 1, 64, 0) == SMHC_OK && (buf64[13] & BV(1))) {
-			/* Switch mode: result in byte 16 low nibble */
+			/* CMD6 switch */
 			if (smhc_cmd(6, 0x80fffff1, R1, buf64, 1, 64, 0) == SMHC_OK && (buf64[16] & 0x0f) == 1)
 				freq = 50000000;
 		}
@@ -241,8 +233,7 @@ static void smhc_set_speed(void)
 
 	smhc_clock_set(freq);
 
-	/* 50 MHz may need sample delay tuning: verify with a multi-block read
-	 * (single blocks can pass while long transfers get CRC errors) */
+	/* verify 50 MHz with a multi-block read */
 	static uint8_t blk[8 * SMHC_BLOCK_SIZE] __attribute__((aligned(4)));
 	if (freq > 25000000 && smhc_read(0, 8, blk) != SMHC_OK) {
 		LOG_W("smhc: read failed at %u Hz, using 25 MHz", freq);
@@ -263,7 +254,7 @@ int smhc_init(void)
 
 	CCU->SMHC_BGR_REG |= BV(16);   /* de-assert reset */
 	CCU->SMHC_BGR_REG |= BV(0);    /* bus clock gate */
-	CCU->SMHC0_CLK_REG = BV(31);   /* module clock on (HOSC 24 MHz), needed by soft reset */
+	CCU->SMHC0_CLK_REG = BV(31);   /* module clock */
 	delay_us(10);
 	gpio_init(smhc_gpio, ARRAY_SIZE(smhc_gpio));
 
@@ -271,7 +262,7 @@ int smhc_init(void)
 		LOG_W("smhc: card detect pin says no card, trying anyway");
 
 	smhc_reset();
-	SMHC0->SMHC_TMOUT = 0xffffff40;   /* data timeout max, response timeout 0x40 */
+	SMHC0->SMHC_TMOUT = 0xffffff40;
 	SMHC0->SMHC_CTYPE = 0;            /* 1 bit */
 	if (smhc_clock_set(400000)) return SMHC_ERR;
 
@@ -291,7 +282,7 @@ int smhc_init(void)
 			LOG_E("smhc: card not ready");
 			return SMHC_ERR;
 		}
-	} while (!(resp[0] & BV(31)));     /* OCR busy bit: 1 = ready */
+	} while (!(resp[0] & BV(31)));
 
 	card_type = (resp[0] & BV(30)) ? SMHC_CARD_SDHC : SMHC_CARD_SDSC;
 
@@ -300,19 +291,19 @@ int smhc_init(void)
 	card_rca = resp[0] & 0xffff0000;
 
 	if (smhc_cmd(9, card_rca, R2, 0, 0, 0, 0)) return SMHC_ERR;          /* CSD */
-	uint32_t csd[4] = { resp[3], resp[2], resp[1], resp[0] };            /* csd[0] = bits 127:96 */
+	uint32_t csd[4] = { resp[3], resp[2], resp[1], resp[0] };
 
 	if ((csd[0] >> 30) == 0) {   /* CSD v1 (SDSC) */
 		uint32_t c_size = ((csd[1] & 0x3ff) << 2) | (csd[2] >> 30);
 		uint32_t mult   = (csd[2] >> 15) & 7;
 		uint32_t bl_len = (csd[1] >> 16) & 0xf;
 		card_sectors = ((c_size + 1) << (mult + 2) << bl_len) >> 9;
-	} else {                     /* CSD v2 (SDHC/SDXC): (C_SIZE + 1) * 512 KB */
+	} else {                     /* CSD v2 (SDHC/SDXC) */
 		uint32_t c_size = ((csd[1] & 0x3f) << 16) | (csd[2] >> 16);
 		card_sectors = (c_size + 1) * 1024;
 	}
 
-	/* Transfer state: select, 4 bit bus, 512 byte blocks, max speed */
+	/* select, 4 bit, 512 byte blocks, speed */
 	if (smhc_cmd(7, card_rca, R1B, 0, 0, 0, 0)) return SMHC_ERR;
 	if (smhc_acmd(6, 2, R1, 0, 0)) return SMHC_ERR;                      /* 4 bit */
 	SMHC0->SMHC_CTYPE = 1;
@@ -324,16 +315,13 @@ int smhc_init(void)
 	return SMHC_OK;
 }
 
-/* ---------- data ---------- */
-
-/* Read/write; on error above 25 MHz drop to 25 MHz (default speed, no
- * timing tuning needed) and retry once */
+/* Read/write, on error retry at 25 MHz */
 static int smhc_xfer(uint32_t sect, uint32_t blocks, uint8_t *buf, int write)
 {
 	if (card_type == SMHC_CARD_NONE || blocks == 0) return SMHC_ERR;
 	uint32_t addr = (card_type == SMHC_CARD_SDHC) ? sect : sect * SMHC_BLOCK_SIZE;
 	uint32_t idx  = write ? (blocks > 1 ? 25 : 24) : (blocks > 1 ? 18 : 17);
-	uint32_t rt   = write ? R1B : R1;   /* R1B: wait until the card finished programming */
+	uint32_t rt   = write ? R1B : R1;
 
 	int ret = smhc_cmd(idx, addr, rt, buf, blocks, SMHC_BLOCK_SIZE, write);
 	if (ret != SMHC_OK && card_freq > 25000000) {
@@ -356,9 +344,7 @@ int smhc_write(uint32_t sect, uint32_t blocks, const uint8_t *buf)
 
 size_t smhc_card_get_sectors(void) { return card_sectors; }
 
-/* ---------- test (console command "sd") ---------- */
-
-/* Init the card, read one sector and print its first bytes */
+/* Console command "sd" */
 void smhc_test(void)
 {
 	static uint8_t block[SMHC_BLOCK_SIZE] __attribute__((aligned(4)));

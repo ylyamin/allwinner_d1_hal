@@ -23,8 +23,7 @@
 #define CFG_TUSB_MCU    OPT_MCU_SUN20IW1
 
 #define CFG_TUSB_MEM_SECTION __attribute__((section(".ramnc")))
-/* 64 = C906 cache line: DMA buffers never share a line with other data,
- * so hcd_dcache_invalidate cannot drop someone else's pending writes */
+/* cache line size */
 #define CFG_TUSB_MEM_ALIGN   __attribute__ ((aligned(64)))
 
 #define CFG_TUSB_DEBUG_PRINTF small_printf

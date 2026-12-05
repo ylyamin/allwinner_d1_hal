@@ -36,7 +36,6 @@ void doom_free_fnc(void* ptr)
 	tlsf_free(mem_pool, ptr);
 }
 
-/* doom1.wad embedded by doom1_wad.S */
 extern const unsigned char doom1_wad[];
 extern const unsigned int  doom1_wad_len;
 
@@ -97,7 +96,7 @@ void doom_gettime_fnc(int* sec, int* usec)
 {
     unsigned long us = get_time_us();
     *sec  = (int)(us / 1000000);
-    *usec = (int)(us % 1000000);   /* fraction of the second only */
+    *usec = (int)(us % 1000000);
 }
 
 char* doom_getenv_fnc(const char* var) 
@@ -132,10 +131,9 @@ void doom_task_init(void)
 
 uint8_t key, previous_key, frame_cnt;
 
-extern int I_GetTime(void);   /* Doom time in tics, TICRATE = 35 per second */
+extern int I_GetTime(void);
 static int last_tic;
 
-/* Returns 1 if Doom advanced (new frame to show), 0 if no tic was due yet */
 int doom_task_exec(void)
 {
 
@@ -158,8 +156,7 @@ int doom_task_exec(void)
         ( joystick_out.bit.y_down )  ? doom_key_down(DOOM_KEY_DOWN_ARROW ) : doom_key_up(DOOM_KEY_DOWN_ARROW );
     }
 
-    /* Game logic at a fixed 35 tics/s: run every tic that is due
-     * (catches up if a frame took longer than one tic) */
+    /* 35 tics/s */
     int now = I_GetTime();
     if (now == last_tic)
         return 0;
@@ -169,7 +166,7 @@ int doom_task_exec(void)
         doom_force_update();
         last_tic++;
 
-        /* Keyboard sends press only: release the key after 2 tics */
+        /* key release after 2 tics */
         if (previous_key && (++frame_cnt == 2))
         {
             doom_key_up(previous_key);
@@ -198,12 +195,12 @@ void doom_task_run(void)
     
     de_pipe(1,1);
 
-    last_tic = I_GetTime();   /* no catch-up burst for time spent in init / outside Doom */
+    last_tic = I_GetTime();
 
     while(doom_run)
     {   
         usb_task_exec();
-        if (doom_task_exec())   /* redraw only when Doom advanced */
+        if (doom_task_exec())
         {
             g2d_rot(g2d_rot_doom_config);
             while(!g2d_rot_finish());

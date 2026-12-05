@@ -2,12 +2,6 @@
 # File: config.mk
 # Author: ylyamin
 #
-# Board configuration (Kconfig-like). Included by Makefile and converted
-# into $(BUILD_DIR)/autoconf.h for C code:
-#   CONFIG_xxx=y        -> #define CONFIG_xxx 1
-#   commented / not y   -> not defined
-# Keep defaults in sync with the defaults section in src/config.h
-#
 
 # SoC (select one): D1H | D1S
 CONFIG_SOC_D1H=y

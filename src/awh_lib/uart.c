@@ -91,7 +91,7 @@ UART_TypeDef *uart = CONFIG_UART_NUM;
 
 void _uart_putchar(char c)
 {
-	while ((uart->UART_USR & 2) == 0);   /* USR.TFNF: TX FIFO not full */
+	while ((uart->UART_USR & 2) == 0);
 	uart->UART_RBR_THR_DLL = c;
 }
 
@@ -103,8 +103,6 @@ void uart_putchar(char c)
 	}
 }
 
-/* Plain string / hex output without printf: usable where tfp_format can't
- * be trusted (e.g. exception reports) */
 void uart_puts(const char *s)
 {
 	while (*s)

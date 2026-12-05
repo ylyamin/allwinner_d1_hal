@@ -5,9 +5,7 @@
 #ifndef CONFIG_H_
 #define CONFIG_H_
 
-/* Configuration is done in src/config.mk, generated as build/autoconf.h.
- * Defaults below are used for options not defined there
- * (e.g. for IDE code navigation before the first build). */
+/* Configuration in src/config.mk, defaults below */
 #if __has_include(<autoconf.h>)
 #include <autoconf.h>
 #endif

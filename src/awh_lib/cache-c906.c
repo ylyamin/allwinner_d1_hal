@@ -1,17 +1,13 @@
 /*
- * cache-c906.c - XuanTie C906 L1 D-cache control (M-mode, no MMU)
- *
- * dcache_enable() register values from xboot (cache-c906.c):
+ * cache-c906.c
+ * dcache_enable() based on xboot cache-c906.c,
  * Copyright(c) 2007-2023 Jianjun Jiang <8192542@qq.com>, MIT license
  *
- * T-Head cache instructions are emitted as .long, so no xthead -march is
- * needed (encodings as in Linux arch/riscv/include/asm/errata_list.h):
- *   th.dcache.cpa  a0  0x0295000b   clean line by physical address
- *   th.dcache.ipa  a0  0x02a5000b   invalidate line
- *   th.dcache.cipa a0  0x02b5000b   clean + invalidate line
- *   th.dcache.iall     0x0020000b   invalidate all
- *   th.dcache.ciall    0x0030000b   clean + invalidate all
- *   th.sync.s          0x0190000b   wait for cache operations
+ *   th.dcache.cpa  a0  0x0295000b
+ *   th.dcache.ipa  a0  0x02a5000b
+ *   th.dcache.cipa a0  0x02b5000b
+ *   th.dcache.ciall    0x0030000b
+ *   th.sync.s          0x0190000b
  */
 #include <cache.h>
 #include <platform.h>
@@ -20,7 +16,7 @@
 #define L1_CACHE_BYTES  64
 #define L1_DCACHE_SIZE  (32 * 1024)
 
-/* One op per 64-byte line of the range, then th.sync.s */
+/* per cache line */
 #define DCACHE_RANGE_OP(insn, addr, size) do {                        \
 	unsigned long a = (unsigned long)(addr) & ~(L1_CACHE_BYTES - 1UL); \
 	unsigned long e = (unsigned long)(addr) + (size);                  \
@@ -30,9 +26,7 @@
 	__asm__ volatile(".long 0x0190000b" ::: "memory");                 \
 } while (0)
 
-/* Range larger than the cache: one "clean + invalidate all" (512 lines) is
- * cheaper. Fine for clean/flush (writing back other dirty lines is harmless),
- * never for invalidate: it would write stale lines over DMA data. */
+/* whole cache, for ranges larger than the cache (not for invalidate) */
 #define DCACHE_ALL_CIALL() \
 	__asm__ volatile(".long 0x0030000b\n .long 0x0190000b" ::: "memory")
 
@@ -57,7 +51,7 @@ void dcache_enable(void)
 {
 	LOG_D("dcache_enable");
 	csr_write_mcor(0x70013);          /* invalidate I/D caches, BHT, BTB */
-	csr_write_mhcr(0x11ff);           /* enable I/D cache, write-back, write-allocate, branch prediction */
+	csr_write_mhcr(0x11ff);           /* enable I/D cache */
 	csr_set_bits_mxstatus(0x638000);  /* MAEE, THEADISAEE, MM, UCME, CLINTEE */
 	csr_write_mhint(0x16e30c);        /* D-cache prefetch, L1 write burst */
 }

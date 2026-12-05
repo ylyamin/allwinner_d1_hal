@@ -133,21 +133,18 @@ int main(int argc, char * argv[])
 		return EXIT_FAILURE;
 	}
 
-	/* O_TRUNC: no stale bytes from an older, longer output file */
 	fd_out = open(argv[2], O_WRONLY|O_CREAT|O_TRUNC|O_BINARY, 0666);
 	if(fd_out < 0) {
 		perror("Open output file:");
 		return EXIT_FAILURE;
 	}
 
-	/* zero everything: bytes between code end and 512 alignment are written too */
 	memset((void *)&img, 0, sizeof(img));
 
 	/* get input file size */
 	file_size = lseek(fd_in, 0, SEEK_END);
 	printf("File size: 0x%x \n", file_size);
 
-	/* too big: fail instead of silently truncating the image */
 	if(file_size > SRAM_LOAD_MAX_SIZE) {
 		fprintf(stderr, "Error: input is 0x%x bytes, max is 0x%x\n",
 			file_size, (unsigned)SRAM_LOAD_MAX_SIZE);

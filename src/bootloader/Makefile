@@ -1,5 +1,5 @@
 #
-# Bootloader sources (built by "make boot" with -DBOOTLOADER, see main Makefile)
+# Bootloader sources
 #
 BOOT_SRC +=	$(SRC_DIR)/board_start.s
 BOOT_SRC +=	$(SRC_DIR)/board_start.c

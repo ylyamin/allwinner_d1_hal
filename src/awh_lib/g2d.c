@@ -50,8 +50,7 @@ void g2d_rot(struct g2d_rot_t g2d_rot_config)
 {
     g2d_rot_finished = 0;
 
-    /* G2D reads src / writes dst by DMA: push CPU pixels to memory, and drop
-     * dst lines so a later eviction can't overwrite the G2D output */
+    /* clean src, flush dst */
     uint32_t pitch = fmt_to_pitch(g2d_rot_config.fmt);
     dcache_clean(g2d_rot_config.src_fb, pitch * g2d_rot_config.src_w * g2d_rot_config.src_h);
     dcache_flush(g2d_rot_config.dst_fb, pitch * g2d_rot_config.dst_w * g2d_rot_config.dst_h);

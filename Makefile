@@ -14,8 +14,7 @@ SD_MOUNT = /dev/sdc
 
 .DEFAULT_GOAL := all
 
-# Board configuration (Linux-like): CONFIG_xxx=y in src/config.mk,
-# exported to C code as $(BUILD_DIR)/autoconf.h (#define CONFIG_xxx 1)
+# Board configuration: src/config.mk -> autoconf.h
 CONFIG_MK  = $(SRC_DIR)/config.mk
 AUTOCONF_H = $(BUILD_DIR)/autoconf.h
 include $(CONFIG_MK)
@@ -141,12 +140,7 @@ CFLAGS = $(DEVICE) -fno-stack-protector -fno-common -ffunction-sections -fdata-s
 AFLAGS = $(DEVICE) -x assembler-with-cpp $(VARS)																					
 LFLAGS = $(DEVICE) -Wl,--gc-sections,--cref,-Map=$(BUILD_DIR)/$(TARGET_NAME).map,--print-memory-usage -T $(SRC_DIR)/link_app.ld -static $(VARS)
 
-# CONFIG_NO_LIBC=y: -nostdlib drops crt*, libc, libgloss and libgcc,
-# -nostdinc drops toolchain headers (newlib and gcc's own), standard
-# headers come from src/libc/include,
-# -ffreestanding: no hosted libc assumed (implies -fno-builtin).
-# If moving to -O2, build mem*/str* files with -fno-tree-loop-distribute-patterns
-# so gcc does not turn their loops into calls to themselves.
+# No libc, headers from src/libc/include
 ifeq ($(CONFIG_NO_LIBC),y)
 LIBC_INC = -nostdinc -isystem $(SRC_DIR)/libc/include
 LIBC_LFLAGS = -nostdlib
@@ -199,11 +193,7 @@ $(BUILD_DIR)/$(TARGET_NAME).bin: $(OBJS) $(SRC_DIR)/link_app.ld
 
 all: $(BUILD_DIR)/$(TARGET_NAME).bin
 
-# Bootloader: replaces Allwinner boot0, runs from SRAM, inits DRAM, loads the
-# application from SD. Same startup/board init as the application, built with
-# -DBOOTLOADER and its own linker script; mksunxiboot adds the eGON header.
-# Same BUILD_DIR as the application: shared sources are compiled twice with
-# different flags, so bootloader objects are named *.boot.o (x.c.boot.o).
+# Bootloader
 BOOT_NAME      = bootloader
 BOOT_EGON      = $(BUILD_DIR)/$(BOOT_NAME)_egon.bin
 MKSUNXIBOOT    = $(BUILD_DIR)/mksunxiboot
@@ -274,8 +264,7 @@ submodules:
 	@echo SUBMODULES
 	git submodule update --init
 
-#SD card: bootloader at 128 KB (BROM), raw application image at sector 32800
-# (16400 KB, header from board_start.s)
+# SD card: bootloader at 128 KB, application at sector 32800
 $(SD_IMAGE): all boot
 	@echo SD $(SD_IMAGE)
 	$(CMD_PREFIX)dd if=$(BOOT_EGON) of=$(SD_IMAGE) bs=8192 seek=16
