@@ -138,6 +138,12 @@ void ccu_twi_enable(TWI_TypeDef *twi)
 	}
 }
 
+void ccu_ths_enable(void)
+{
+	CCU->THS_BGR_REG |= BV(16);	// deassert reset
+	CCU->THS_BGR_REG |= BV(0);	// enable clock
+}
+
 void ccu_uart_enable(UART_TypeDef *uart)
 {
 	if (uart == UART0) {

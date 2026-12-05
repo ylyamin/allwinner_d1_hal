@@ -306,8 +306,8 @@ void doom_task_run(void)
         usb_task_exec();
         if (doom_task_exec())
         {
-            g2d_rot(g2d_rot_doom_config);
-            while(!g2d_rot_finish());
+            g2d_rotate(&g2d_rot_doom_config);
+            g2d_wait();
         }
     }
 }

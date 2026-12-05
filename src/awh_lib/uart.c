@@ -1,107 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * File: uart.c
+ * Author: ylyamin
+ * UART 8N1, polling TX. Pins from config.h.
  */
-//
-// first uart is initialized by DRAM init code, it is 115200, uart_dma_mode == 0 (also after calling uart_init)
-// 
-// when uart_dma_mode == 0:
-// - uart uses blocking access, one by one byte is transmitted when uart is not busy
-//
-// when uart_dma_mode == 1:
-// - texts to print are stored in output fifo and transmission is done by DMA requests
-// - access to send function is locked
-//
-// uart_init_dma needs to be called with FreeRTOS scheduller running (or between uart_init_dma
-// and scheduler start, there can be no uart output) otherwise you get freeze.
-//
 #include "platform.h"
-#include "config.h"
-
-#include <stdarg.h>
-
 #include "gpio.h"
 #include "ccu.h"
-//#include "dmac.h"
-//#include "fifo.h"
-//#include "mmu.h"
-
+#include "log.h"
 #include "uart.h"
 
-//#include "FreeRTOS.h"
-//#include "semphr.h"
+/* UART_IIR_FCR (write) */
+#define FCR_FIFOE       BV(0)
+#define FCR_RFIFOR      BV(1)
+#define FCR_XFIFOR      BV(2)
+#define FCR_TFT_HALF    (3 << 4)
+#define FCR_RT_FULL2    (3 << 6)
 
-#define UART_DMAC_CH 0
-#define UART_TX_BUF 4096
+/* UART_LCR */
+#define LCR_DLS_8       (3 << 0)
+#define LCR_DLAB        BV(7)
 
-//struct fifo_t uart_tx_fifo;
+/* UART_USR */
+#define USR_BUSY        BV(0)
+#define USR_TFNF        BV(1)
 
-// both these are placed in non cached section
-//uint8_t __attribute__((section(".uart_ram"))) uart_tx_buf[UART_TX_BUF];
-//struct __attribute__((section(".uart_ram"), aligned(16))) dmac_desc_t uart_dmac_desc;
+static UART_TypeDef *console = CONFIG_UART_NUM;
 
-static volatile int uart_sending;
-
-//SemaphoreHandle_t uart_mutex;
-
-struct gpio_t uart_gpio[] = {
-	{
-		.gpio = CONFIG_UART_PIN_GROUP,
-		.pin = BV(CONFIG_UART_PIN_TX),
-		.mode = GPIO_MODE_FNC6,
-		.drv = GPIO_DRV_0,
-	},
-	{
-		.gpio = CONFIG_UART_PIN_GROUP,
-		.pin = BV(CONFIG_UART_PIN_RX),
-		.mode = GPIO_MODE_FNC6,
-		.drv = GPIO_DRV_0,
-	},
+static struct gpio_t uart_gpio[] = {
+	{ .gpio = CONFIG_UART_PIN_GROUP, .pin = BV(CONFIG_UART_PIN_TX) | BV(CONFIG_UART_PIN_RX),
+	  .mode = GPIO_MODE_FNC6, .drv = GPIO_DRV_0 },
 };
+
+/* LCR and divisor are ignored while busy */
+static void uart_wait_idle(UART_TypeDef *uart)
+{
+	for (int i = 0; i < 100000 && (uart->UART_USR & USR_BUSY); i++)
+		;
+}
 
 void uart_init(UART_TypeDef *uart, uint32_t baudrate)
 {
 	gpio_init(uart_gpio, ARRAY_SIZE(uart_gpio));
-
 	ccu_uart_enable(uart);
 
-	// calculare baudrate divisor
-	uint32_t clk = ccu_apb1_clk_get();
+	/* baud = APB1 / (16 * divisor), rounded */
+	uint32_t div = (ccu_apb1_clk_get() + 8 * baudrate) / (16 * baudrate);
 
-	uint32_t br = clk/16/baudrate;
+	uart->UART_DLH_IER = 0;
+	uart->UART_IIR_FCR = FCR_FIFOE | FCR_RFIFOR | FCR_XFIFOR | FCR_TFT_HALF | FCR_RT_FULL2;
+	uart->UART_MCR = 0;
 
-	uart->UART_DLH_IER = 0x0;
-	uart->UART_IIR_FCR = 0xf7;
-	uart->UART_MCR = 0x0;
+	uart_wait_idle(uart);
+	uart->UART_LCR = LCR_DLAB;
+	uart->UART_RBR_THR_DLL = div & 0xff;
+	uart->UART_DLH_IER = (div >> 8) & 0xff;
+	uart->UART_LCR = LCR_DLS_8;     /* 8 bit, no parity, 1 stop */
 
-	// enable access to DLL DLH
-	uart->UART_LCR |= (1 << 7);
-
-	// configure baudrate prescaler
-	uart->UART_RBR_THR_DLL = br & 0xff;
-	uart->UART_DLH_IER = (br >> 8) & 0xff;
-
-	// disable access to DLL DLH
-	uart->UART_LCR &= ~(1 << 7);
-
-	// configure line config 8,n,1
-	uart->UART_LCR &= ~0x1f;
-	uart->UART_LCR |= (0x3 << 0) | (0 << 2) | (0x0 << 3);
+	console = uart;
 }
 
-UART_TypeDef *uart = CONFIG_UART_NUM;
-
-void _uart_putchar(char c)
+/* Bounded wait: also used by exception report, no timer there */
+static void uart_tx(char c)
 {
-	while ((uart->UART_USR & 2) == 0);
-	uart->UART_RBR_THR_DLL = c;
+	for (int i = 0; i < 1000000 && !(console->UART_USR & USR_TFNF); i++)
+		;
+	console->UART_RBR_THR_DLL = c;
 }
 
 void uart_putchar(char c)
 {
-	_uart_putchar(c);
-	if (c == '\n') {
-			_uart_putchar('\r');
-	}
+	uart_tx(c);
+	if (c == '\n')
+		uart_tx('\r');
 }
 
 void uart_puts(const char *s)
@@ -117,7 +88,25 @@ void uart_puthex(uint64_t v)
 		uart_putchar("0123456789abcdef"[(v >> i) & 0xf]);
 }
 
-void uart_putc ( void* p, char c)
-		{
-			uart_putchar(c);
-		}
+void uart_putc(void *p, char c)
+{
+	(void)p;
+	uart_putchar(c);
+}
+
+/* Console command "uart": settings and all printable characters */
+void uart_test(void)
+{
+	/* divisor readable only with DLAB */
+	uart_wait_idle(console);
+	console->UART_LCR |= LCR_DLAB;
+	uint32_t div = (console->UART_RBR_THR_DLL & 0xff) | ((console->UART_DLH_IER & 0xff) << 8);
+	console->UART_LCR &= ~LCR_DLAB;
+
+	LOG_I("uart: APB1 %d Hz, divisor %d, baud %d", (int)ccu_apb1_clk_get(), (int)div,
+	      div ? (int)(ccu_apb1_clk_get() / (16 * div)) : 0);
+	for (char c = ' '; c <= '~'; c++)
+		uart_putchar(c);
+	uart_putchar('\n');
+	LOG_I("uart: ok");
+}

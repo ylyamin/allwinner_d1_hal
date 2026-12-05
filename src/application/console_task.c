@@ -236,7 +236,7 @@ void gui_init(void)
     gr_fill(gui_framebuffer, w, 20, BG_COLOR_1);
 	gr_draw_hline_xyw(gui_framebuffer, w, h, /*x*/ 10, /*y*/ 18, /*ww*/ w - 20, 0xffffffff);
 
-    ths_init();
+    thermal_init();
 }
 
 void gui(void)
@@ -250,12 +250,14 @@ void gui(void)
 #else
     int bat = 0;    /* no AXP228 */
 #endif
+    int temp = 0;
+    thermal_get_temp(&temp);
 
     num1 = tfp_sprintf(str_out1, "AWH Terminal");
 #ifdef CONFIG_USE_AUDIO
-    num2 = tfp_sprintf(str_out2, "Vol:%3d%% Tem:%2dC Bat:%3d%%", audio_volume_get(), ths_get_temp(), bat);
+    num2 = tfp_sprintf(str_out2, "Vol:%3d%% Tem:%2dC Bat:%3d%%", audio_volume_get(), temp, bat);
 #else
-    num2 = tfp_sprintf(str_out2, "Tem:%2dC Bat:%3d%%", ths_get_temp(), bat);
+    num2 = tfp_sprintf(str_out2, "Tem:%2dC Bat:%3d%%", temp, bat);
 #endif
 
     for(int j = 0; j < num1; j++)

@@ -88,12 +88,17 @@ struct dcdc_reg
 
 void axp_set_reg(TWI_TypeDef *twi, uint8_t reg_addr, uint8_t reg_value)
 {
-	i2c_master_set(twi, AXP228_ADDR, reg_addr, reg_value);
+	if (twi_write_reg(twi, AXP228_ADDR, reg_addr, reg_value))
+		LOG_E("axp: write 0x%x failed", reg_addr);
 }
 
 uint8_t axp_get_reg(TWI_TypeDef *twi, uint8_t reg_addr)
 {
-	return i2c_master_get(twi, AXP228_ADDR, reg_addr);
+	uint8_t val = 0;
+
+	if (twi_read_reg(twi, AXP228_ADDR, reg_addr, &val))
+		LOG_E("axp: read 0x%x failed", reg_addr);
+	return val;
 }
 
 static void axp_get_regsisters(TWI_TypeDef *twi, struct dcdc_reg * dcdc_regs, int dcdc_regs_len)

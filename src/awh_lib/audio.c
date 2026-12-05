@@ -26,9 +26,6 @@
 #define AUDIO_DMA_CH    2
 #define DRQ_AUDIO_CODEC 7
 
-/* Bandgap trim, efuse */
-#define SID_BG_TRIM     (*(volatile uint32_t *)(SID_BASE + 0x228))
-
 /* AC_DAC_FIFOC */
 #define FIFOC_FS_48K    (0 << 29)
 #define FIFOC_FS_MASK   (7 << 29)
@@ -62,7 +59,7 @@ void audio_init(void)
 
 	ccu_audio_enable();
 
-	uint32_t trim = (SID_BG_TRIM >> 16) & 0xFF;
+	uint32_t trim = (SID->SID_BG_TRIM >> 16) & 0xFF;
 	if (!trim)
 		trim = 0x19;
 

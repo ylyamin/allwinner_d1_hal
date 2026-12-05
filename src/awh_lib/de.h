@@ -1,8 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * File: de.h
+ * Author: ylyamin
  */
 #ifndef DE_H_
 #define DE_H_
+
 #include "de_priv.h"
 
 struct blender_t {
@@ -34,7 +37,6 @@ struct layer_t {
 	uint32_t swap_pending;
 	uint32_t fmt;
 	uint8_t  alpha;
-	//! SemaphoreHandle_t semaphore;
 	} layer[3];
 };
 
@@ -49,8 +51,9 @@ uint32_t de_layer_get_w(void);
 void *de_layer_get_fb(void);
 int de_layer_swap_done(void);
 void de_layer_swap(void);
-//void de_layer_register_semaphore(SemaphoreHandle_t s);
+void de_layer_register_semaphore(void);
 void de_pipe(uint8_t pipe_0_enable, uint8_t pipe_1_enable);
 void de_int_vblank(void);
+void de_test(void);
 
 #endif /* DE_H_ */

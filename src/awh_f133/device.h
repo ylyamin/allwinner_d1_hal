@@ -2098,7 +2098,10 @@ typedef struct SID_Type
              uint32_t reserved_0x018 [0x007A];
     volatile uint32_t SID_DATA [0x004];               /*!< Offset 0x200 SID data (xfel display as 'sid' replay) */
     volatile uint32_t BOOT_MODE;                      /*!< Offset 0x210 [27:16]: eFUSE boot select status, [0]: 0: GPIO boot select, 1: eFuse boot select */
-    volatile uint32_t SID_UNDOC [0x1FB];              /*!< Offset 0x214  */
+    volatile uint32_t SID_THS_CALIB;                  /*!< Offset 0x214 [11:0] factory temperature 0.1 C, [27:16] THS sensor value */
+             uint32_t reserved_0x218 [0x0004];
+    volatile uint32_t SID_BG_TRIM;                    /*!< Offset 0x228 [23:16] audio codec bandgap trim */
+    volatile uint32_t SID_UNDOC [0x1F5];              /*!< Offset 0x22C  */
 } SID_TypeDef; /* size of structure = 0xA00 */
 /*
  * @brief SMHC

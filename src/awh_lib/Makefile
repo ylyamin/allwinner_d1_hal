@@ -12,7 +12,7 @@ SRC +=	$(SRC_DIR)/awh_lib/fifo.c
 SRC +=	$(SRC_DIR)/awh_lib/g2d.c
 SRC +=	$(SRC_DIR)/awh_lib/log.c
 SRC +=	$(SRC_DIR)/awh_lib/thermal.c
-#SRC +=	$(SRC_DIR)/awh_lib/timer.c
+SRC +=	$(SRC_DIR)/awh_lib/timer.c
 
 SRC-$(CONFIG_LCD_LVDS) +=	$(SRC_DIR)/awh_lib/tcon_lcd_lvds.c
 SRC-$(CONFIG_LCD_MIPI) +=	$(SRC_DIR)/awh_lib/mipi_dsi.c

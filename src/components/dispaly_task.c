@@ -156,8 +156,8 @@ void display_task_init(void)
 	g2d_rot_config.rot_angle = CW_90;
     g2d_rot_config.fmt = LAY_FBFMT_ARGB_8888;
 
-	g2d_rot(g2d_rot_config); //rotate framebuffer - after rotation vertical lines gone ?
-	while(!g2d_rot_finish());
+	g2d_rotate(&g2d_rot_config); //rotate framebuffer - after rotation vertical lines gone ?
+	g2d_wait();
 	
 #ifdef CONFIG_USE_DOOM
     g2d_rot_doom_config.src_fb = doom_framebuffer;
@@ -179,8 +179,8 @@ void display_task_init(void)
 	g2d_rot_config_gui.rot_angle = CW_90;
     g2d_rot_config_gui.fmt = LAY_FBFMT_ARGB_8888;
 
-   	g2d_rot(g2d_rot_config_gui); //rotate framebuffer - after rotation vertical lines gone ?
-	while(!g2d_rot_finish());
+   	g2d_rotate(&g2d_rot_config_gui); //rotate framebuffer - after rotation vertical lines gone ?
+	g2d_wait();
 
 	de_layer_set(framebuffer1, framebuffer2, framebuffer3);
 
@@ -220,11 +220,11 @@ void display_task_exec(void)
 		if (line_y > h) line_y = 0; 									//reset in the end
 	} 
 #endif
- 		g2d_rot(g2d_rot_config); //rotate framebuffer
-		while(!g2d_rot_finish());
+ 		g2d_rotate(&g2d_rot_config); //rotate framebuffer
+		g2d_wait();
 
-		g2d_rot(g2d_rot_config_gui);
-		while(!g2d_rot_finish());
+		g2d_rotate(&g2d_rot_config_gui);
+		g2d_wait();
 
 		de_commit();
 

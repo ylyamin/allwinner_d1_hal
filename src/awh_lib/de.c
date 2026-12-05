@@ -1,12 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * File: de.c
+ * Author: ylyamin
+ * Display Engine 2.0 mixer: 1 video channel (pipe 0), 1 UI channel with GSU scaler (pipe 1)
  */
 #include "platform.h"
 #include "ccu.h"
-#include "uart.h"
 #include "log.h"
 #include "de.h"
 #include "de_priv.h"
+
+/* DE_TOP: core 0 */
+#define TOP_CORE0           BV(0)
+
+/* GLB_CTL, GLB_DBUFFER */
+#define GLB_RT_EN           BV(0)
+#define GLB_DBUFFER_RDY     BV(0)   /* registers take effect at next vsync, self clear */
+
+/* Layer ATTCTL */
+#define LAY_EN              BV(0)
+#define LAY_ALPHA_GLOBAL    (1 << 1)
+#define LAY_FBFMT(x)        ((x) << 8)
+#define LAY_VIDEO_UI_SEL    BV(15)  /* video channel uses UI (RGB) formats */
+#define LAY_GLBALPHA(x)     ((uint32_t)(x) << 24)
+
+/* BLD_FILL_COLOR_CTL */
+#define BLD_P_EN(p)         BV(8 + (p))
+#define BLD_P_FCEN(p)       BV(p)
+
+/* BLD_CH_RTCTL: pipe 0 from channel 0 (video), pipe 1 from channel 1 (UI) */
+#define BLD_RT_P0_CH0_P1_CH1  ((1 << 4) | (0 << 0))
+
+/* BLD_CTL: source over, Fs = 1, Fd = 1 - As, same for alpha */
+#define BLD_CTL_SRC_OVER    0x03010301
+
+/* GSU_CTRL */
+#define GSU_EN              BV(0)
+#define GSU_COEF_SWITCH_RDY BV(4)
+
+#define SIZE(w, h)          ((((h) - 1) << 16) | ((w) - 1))
+#define COORD(x, y)         (((y) << 16) | (x))
+
+#define COMMIT_TIMEOUT_MS   100
 
 /*
  * GSU scaler FIR: Lanczos-2, 4 taps (x-1, x, x+1, x+2), 16 phases, taps sum 64.
@@ -48,7 +83,7 @@ static const uint32_t lanczos2_coef[16 * GSU_PHASE_NUM] = {
 	0x0f11110f, 0x0f12110e, 0x0f12110e, 0x0f12110e, 0x1011110e, 0x1012110d, 0x1012110d, 0x1012110d,
 };
 
-uint8_t fmtpitch[] = {
+static const uint8_t fmtpitch[] = {
 	[LAY_FBFMT_ARGB_8888] = 4,
 	[LAY_FBFMT_ABGR_8888] = 4,
 	[LAY_FBFMT_RGBA_8888] = 4,
@@ -84,13 +119,12 @@ struct blender_t blender = {
 	},
 };
 
-struct layer_t layers = {
-	.layer[0] = {},
-};
+struct layer_t layers;
 
+/* Bytes per pixel, 0 for unknown format */
 uint32_t fmt_to_pitch(uint8_t fmt)
 {
-	return fmtpitch[fmt];
+	return (fmt < ARRAY_SIZE(fmtpitch)) ? fmtpitch[fmt] : 0;
 }
 
 void de_config(struct layer_t new_layers, struct blender_t new_blender)
@@ -99,33 +133,36 @@ void de_config(struct layer_t new_layers, struct blender_t new_blender)
 	layers = new_layers;
 }
 
+static void de_pipe_ctl(uint8_t pipe0, uint8_t pipe1)
+{
+	DE_MUX_BLD->FILLCOLOR_CTL = (pipe0 ? BLD_P_EN(0) | BLD_P_FCEN(0) : 0) |
+	                            (pipe1 ? BLD_P_EN(1) | BLD_P_FCEN(1) : 0);
+}
+
 void de_init(void)
 {
-	ccu_de_set_peripx2_div(4); // (1.2Gz / 4)
+	ccu_de_set_peripx2_div(4);  /* 1.2 GHz / 4 */
 	ccu_de_enable();
 
-	// enable core0
-	DE_TOP->GATE_CFG |= BV(0);
-	DE_TOP->BUS_CFG |= BV(0);
-	DE_TOP->RST_CFG |= BV(0);
-	// route core0 to tcon0
-	DE_TOP->SEL_CFG = 0;
+	DE_TOP->GATE_CFG |= TOP_CORE0;
+	DE_TOP->BUS_CFG |= TOP_CORE0;
+	DE_TOP->RST_CFG |= TOP_CORE0;
+	DE_TOP->SEL_CFG = 0;            /* core 0 -> TCON LCD0 */
 
-	// enable mixer
-	DE_MUX_GLB->CTL = BV(0); //enable
+	DE_MUX_GLB->CTL = GLB_RT_EN;
 	DE_MUX_GLB->STS = 0;
-	DE_MUX_GLB->DBUFFER = 1; //register value be ready for update  
-	DE_MUX_GLB->SIZE = ((blender.lcd_h-1) << 16) | (blender.lcd_w-1);
+	DE_MUX_GLB->DBUFFER = GLB_DBUFFER_RDY;
+	DE_MUX_GLB->SIZE = SIZE(blender.lcd_w, blender.lcd_h);
 
-	// disable all overlay units (and all layers)
-	for (uint32_t i = 0; i < 4; i ++) {
+	/* all layers off */
+	for (uint32_t i = 0; i < 4; i++) {
 		DE_MUX_OVL_V->LAYER[i].ATTCTL = 0;
 		DE_MUX_OVL_UI1->LAYER[i].ATTCTL = 0;
 		DE_MUX_OVL_UI2->LAYER[i].ATTCTL = 0;
 		DE_MUX_OVL_UI3->LAYER[i].ATTCTL = 0;
 	}
 
-	// put all processing on bypass
+	/* all post processing bypassed */
 	DE_MUX_VSU->CTRL_REG = 0;
 	DE_MUX_GSU1->CTRL_REG = 0;
 	DE_MUX_GSU2->CTRL_REG = 0;
@@ -137,147 +174,115 @@ void de_init(void)
 	DE_MUX_ASE->CTRL_REG = 0;
 	DE_MUX_FCC->FCC_CTL_REG = 0;
 	DE_MUX_DCSC->BYPASS_REG = 0;
-	
-	// setup blender
-	DE_MUX_BLD->FILLCOLOR_CTL = (blender.pipe[1].pipe_enable << 9) | // 0x0303 enable pipe 0,1 and pipe 0,1 fill color
-								(blender.pipe[0].pipe_enable << 8) | 
-								(blender.pipe[1].pipe_enable << 1) | 
-								(blender.pipe[0].pipe_enable << 0); 
 
-	DE_MUX_BLD->CH_RTCTL = 0x0010; // route channel 0(V) to pipe 0 
-								   // route channel 1(UI1) to pipe 1 
-								   // seems D1 have only one UI channel and one V channel 'de_feat.h')
-
-	DE_MUX_BLD->PREMUL_CTL = 0; //all alpha data is no-pre-multiply alpha
-	DE_MUX_BLD->BK_COLOR = 0xFF00FF; // RGB no alpha
-	DE_MUX_BLD->SIZE = ((blender.lcd_h-1) << 16) | (blender.lcd_w-1); // lcd size
-
-	// no color keying 
-	DE_MUX_BLD->KEY_CTL = 0;
+	/* blender */
+	de_pipe_ctl(blender.pipe[0].pipe_enable, blender.pipe[1].pipe_enable);
+	DE_MUX_BLD->CH_RTCTL = BLD_RT_P0_CH0_P1_CH1;
+	DE_MUX_BLD->PREMUL_CTL = 0;             /* no pre-multiplied alpha */
+	DE_MUX_BLD->BK_COLOR = 0xFF00FF;
+	DE_MUX_BLD->SIZE = SIZE(blender.lcd_w, blender.lcd_h);
+	DE_MUX_BLD->KEY_CTL = 0;                /* no color key */
 	DE_MUX_BLD->OUT_COLOR = 0;
-	DE_MUX_BLD->CTL[0] = 0x03010301;
+	DE_MUX_BLD->CTL[0] = BLD_CTL_SRC_OVER;
 
-	//DE_MUX_BLD->PIPE[0].FILL_COLOR = 0xFF00FF00;
-	DE_MUX_BLD->PIPE[0].CH_ISIZE = ((blender.pipe[0].pipe_h-1) << 16) | (blender.pipe[0].pipe_w-1);
-	DE_MUX_BLD->PIPE[0].CH_OFFSET = ((blender.lcd_offset_h + blender.pipe[0].pipe_offset_h) << 16) | (blender.lcd_offset_w + blender.pipe[0].pipe_offset_w);
-	
-	//DE_MUX_BLD->PIPE[1].FILL_COLOR = 0xFFFF0000;
-	DE_MUX_BLD->PIPE[1].CH_ISIZE = ((blender.pipe[1].pipe_h-1) << 16) | (blender.pipe[1].pipe_w-1);
-	DE_MUX_BLD->PIPE[1].CH_OFFSET = ((blender.lcd_offset_h + blender.pipe[1].pipe_offset_h) << 16) | (blender.lcd_offset_w + blender.pipe[1].pipe_offset_w);
-	
+	for (int p = 0; p < 2; p++) {
+		DE_MUX_BLD->PIPE[p].CH_ISIZE = SIZE(blender.pipe[p].pipe_w, blender.pipe[p].pipe_h);
+		DE_MUX_BLD->PIPE[p].CH_OFFSET = COORD(blender.lcd_offset_w + blender.pipe[p].pipe_offset_w,
+		                                      blender.lcd_offset_h + blender.pipe[p].pipe_offset_h);
+	}
+
 	de_commit();
 }
 
 void de_pipe(uint8_t pipe_0_enable, uint8_t pipe_1_enable)
 {
-	DE_MUX_GLB->CTL = (uint32_t)~BV(0); //disable
-	DE_MUX_BLD->FILLCOLOR_CTL = (pipe_1_enable << 9) | // 0x0303 enable pipe 0,1 and pipe 0,1 fill color
-								(pipe_0_enable << 8) | 
-								(pipe_1_enable << 1) | 
-								(pipe_0_enable << 0); 
-	DE_MUX_GLB->CTL = BV(0); //enable
+	DE_MUX_GLB->CTL = 0;
+	de_pipe_ctl(pipe_0_enable, pipe_1_enable);
+	DE_MUX_GLB->CTL = GLB_RT_EN;
 }
 
-static void de_commit_wait(void)
-{
-	while (DE_MUX_GLB->DBUFFER & 1);
-}
-
+/* Registers are double buffered: apply at next vsync */
 void de_commit(void)
 {
-	DE_MUX_GLB->DBUFFER = 1;
+	DE_MUX_GLB->DBUFFER = GLB_DBUFFER_RDY;
 }
 
+static int de_commit_wait(void)
+{
+	unsigned long t = get_time_ms();
+
+	while (DE_MUX_GLB->DBUFFER & GLB_DBUFFER_RDY)
+		if (get_time_ms() - t > COMMIT_TIMEOUT_MS)
+			return -1;
+	return 0;
+}
+
+/* GSU1 scales UI layer to pipe 1 size */
+static void de_scaler_set(uint32_t src_w, uint32_t src_h, uint32_t dst_w, uint32_t dst_h)
+{
+	uint64_t hstep = ((uint64_t)src_w << GSU_PHASE_FRAC_BITWIDTH) / dst_w;
+	uint64_t vstep = ((uint64_t)src_h << GSU_PHASE_FRAC_BITWIDTH) / dst_h;
+
+	LOG_D("de: enable scaler");
+	DE_MUX_GSU1->OUTSIZE_REG = SIZE(dst_w, dst_h);
+	DE_MUX_GSU1->INSIZE_REG = SIZE(src_w, src_h);
+	DE_MUX_GSU1->HSTEP_REG = hstep << GSU_PHASE_FRAC_REG_SHIFT;
+	DE_MUX_GSU1->VSTEP_REG = vstep << GSU_PHASE_FRAC_REG_SHIFT;
+	DE_MUX_GSU1->HPHASE_REG = 0;
+	DE_MUX_GSU1->VPHASE0_REG = 0;
+
+	/* filter group by scale: 1 (<= 1x), 1..8 (1x..2x), 9..12 (2x..3x), 13 (3x), 14 (4x), 15 (>= 5x) */
+	uint32_t ratio = vstep >> (GSU_PHASE_FRAC_BITWIDTH - 3);   /* scale * 8 */
+	uint32_t int_part = ratio >> 3;
+	uint32_t frac = ratio & 7;
+	uint32_t group = (int_part == 0) ? 1 :
+	                 (int_part == 1) ? 1 + frac :
+	                 (int_part == 2) ? 9 + (frac >> 1) :
+	                 (int_part == 3) ? 13 :
+	                 (int_part == 4) ? 14 : 15;
+
+	for (uint32_t i = 0; i < GSU_PHASE_NUM; i++)
+		DE_MUX_GSU1->HCOEF_REG[i] = lanczos2_coef[group * GSU_PHASE_NUM + i];
+
+	DE_MUX_GSU1->CTRL_REG = GSU_EN | GSU_COEF_SWITCH_RDY;
+}
+
+/*
+ * Layers: 0 video channel layer 0, 2 video channel layer 1,
+ *         1 UI channel layer 0 (global alpha, scaled to pipe 1)
+ */
 void de_layer_set(void *fb0, void *fb1, void *fb2)
 {
-	de_commit_wait();
+	if (de_commit_wait())
+		LOG_E("de: commit timeout");
 
 	layers.layer[0].fb[0] = fb0;
 	layers.layer[1].fb[0] = fb1;
 	layers.layer[2].fb[0] = fb2;
 
-/* 	layers.layer[0].fb[1] = fb1;
-	layers.layer[0].fb_idx = 0;
-	layers.layer[0].fb_dbl = fb1 != 0; */
-
 	LOG_D("de: set layer, fmt = %d", layers.layer[0].fmt);
-	uint32_t p = fmt_to_pitch(layers.layer[0].fmt);
+	uint32_t bpp = fmt_to_pitch(layers.layer[0].fmt);
 
-	DE_MUX_OVL_V->LAYER[0].ATTCTL = BV(0) | (layers.layer[0].fmt << 8) | BV(15);
-	DE_MUX_OVL_V->LAYER[0].MBSIZE = ((layers.layer[0].h-1) << 16) | (layers.layer[0].w-1); //layers heigh width
-	DE_MUX_OVL_V->LAYER[0].COOR = ((layers.layer[0].offset_h) << 16) | (layers.layer[0].offset_w); //coor layer on overlay window
-	DE_MUX_OVL_V->LAYER[0].PITCH0 = p * layers.layer[0].w; //layer memmory
-	DE_MUX_OVL_V->LAYER[0].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[0].fb[0];
-	DE_MUX_OVL_V->SIZE = ((layers.layer[0].h-1) << 16) | (layers.layer[0].w-1); //overlay heigh width
+	for (int i = 0; i < 2; i++) {
+		int l = i ? 2 : 0;
+		DE_MUX_OVL_V->LAYER[i].ATTCTL = LAY_EN | LAY_FBFMT(layers.layer[l].fmt) | LAY_VIDEO_UI_SEL;
+		DE_MUX_OVL_V->LAYER[i].MBSIZE = SIZE(layers.layer[l].w, layers.layer[l].h);
+		DE_MUX_OVL_V->LAYER[i].COOR = COORD(layers.layer[l].offset_w, layers.layer[l].offset_h);
+		DE_MUX_OVL_V->LAYER[i].PITCH0 = bpp * layers.layer[l].w;
+		DE_MUX_OVL_V->LAYER[i].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[l].fb[0];
+	}
+	DE_MUX_OVL_V->SIZE = SIZE(layers.layer[0].w, layers.layer[0].h);
 
-	DE_MUX_OVL_V->LAYER[1].ATTCTL = BV(0) | (layers.layer[2].fmt << 8) | BV(15);
-	DE_MUX_OVL_V->LAYER[1].MBSIZE = ((layers.layer[2].h-1) << 16) | (layers.layer[2].w-1); //layers heigh width
-	DE_MUX_OVL_V->LAYER[1].COOR = ((layers.layer[2].offset_h) << 16) | (layers.layer[2].offset_w); //coor layer on overlay window
-	DE_MUX_OVL_V->LAYER[1].PITCH0 = p * layers.layer[2].w; //layer memmory
-	DE_MUX_OVL_V->LAYER[1].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[2].fb[0];
-
-	DE_MUX_OVL_UI1->LAYER[0].ATTCTL = BV(0) | (layers.layer[1].fmt << 8) | BV(1) | (layers.layer[1].alpha << 24); 
-	DE_MUX_OVL_UI1->LAYER[0].MBSIZE = ((layers.layer[1].h-1) << 16) | (layers.layer[1].w-1); //layers heigh width
-	DE_MUX_OVL_UI1->LAYER[0].COOR = ((layers.layer[1].offset_h) << 16) | (layers.layer[1].offset_w); //coor layer on overlay window
-	DE_MUX_OVL_UI1->LAYER[0].PITCH = p * layers.layer[1].w; //layer memmory
+	DE_MUX_OVL_UI1->LAYER[0].ATTCTL = LAY_EN | LAY_ALPHA_GLOBAL | LAY_FBFMT(layers.layer[1].fmt) |
+	                                  LAY_GLBALPHA(layers.layer[1].alpha);
+	DE_MUX_OVL_UI1->LAYER[0].MBSIZE = SIZE(layers.layer[1].w, layers.layer[1].h);
+	DE_MUX_OVL_UI1->LAYER[0].COOR = COORD(layers.layer[1].offset_w, layers.layer[1].offset_h);
+	DE_MUX_OVL_UI1->LAYER[0].PITCH = bpp * layers.layer[1].w;
 	DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)(uintptr_t)layers.layer[1].fb[0];
-	DE_MUX_OVL_UI1->SIZE = ((layers.layer[1].h-1) << 16) | (layers.layer[1].w-1); //overlay heigh width 
+	DE_MUX_OVL_UI1->SIZE = SIZE(layers.layer[1].w, layers.layer[1].h);
 
-	uint32_t src_w = layers.layer[1].w;
-	uint32_t src_h = layers.layer[1].h;
-	uint32_t dst_w = blender.pipe[1].pipe_w;
-	uint32_t dst_h = blender.pipe[1].pipe_h;
+	de_scaler_set(layers.layer[1].w, layers.layer[1].h, blender.pipe[1].pipe_w, blender.pipe[1].pipe_h);
 
-#if 1
-		uint64_t tmp = 0;
-		uint64_t vstep = 0;
-		// enable GSU (scaler unit)
-		LOG_D("de: enable scaler");
-
-		// set input resolution and output resolution
-		DE_MUX_GSU1->OUTSIZE_REG = ((dst_h-1) << 16) | (dst_w - 1);
-		DE_MUX_GSU1->INSIZE_REG = ((src_h-1) << 16) | (src_w - 1);
-
-		// calculate fractional hstep
-		tmp = src_w << GSU_PHASE_FRAC_BITWIDTH;
-		tmp = tmp / dst_w;
-
-		DE_MUX_GSU1->HSTEP_REG = tmp << GSU_PHASE_FRAC_REG_SHIFT;
-
-		// calculate fractional vstep
-		vstep = src_h << GSU_PHASE_FRAC_BITWIDTH;
-		vstep = vstep / dst_h;
-
-		DE_MUX_GSU1->VSTEP_REG = vstep << GSU_PHASE_FRAC_REG_SHIFT;
-
-		// calculate hphase (its always zero for our purpose)
-		tmp = (0 & 0xFFFFFFFF) >> (32 - GSU_PHASE_FRAC_BITWIDTH);
-		DE_MUX_GSU1->HPHASE_REG = tmp << GSU_PHASE_FRAC_REG_SHIFT;
-
-		// calculate vphase (its always zero for our purpose)
-		tmp = (0 & 0xFFFFFFFF) >> (32 - GSU_PHASE_FRAC_BITWIDTH);
-		DE_MUX_GSU1->VPHASE0_REG = tmp << GSU_PHASE_FRAC_REG_SHIFT;
-
-		uint32_t pt_coef = 0;
-		uint32_t scale_ratio, int_part, float_part, fir_coef_ofst;
-		scale_ratio = vstep >> (GSU_PHASE_FRAC_BITWIDTH - 3);
-		int_part = scale_ratio >> 3;
-		float_part = scale_ratio & 0x7;
-		/* filter group by scale: 1 (<= 1x), 1..8 (1x..2x), 9..12 (2x..3x), 13 (3x), 14 (4x), 15 (>= 5x) */
-		fir_coef_ofst = (int_part == 0) ? 1 :
-				(int_part == 1) ? 1 + float_part :
-				(int_part == 2) ? 9 + (float_part >> 1) :
-				(int_part == 3) ? 13 :
-				(int_part == 4) ? 14 : 15;
-
-		pt_coef = fir_coef_ofst * GSU_PHASE_NUM;
-
-		// copy fir table
-		for (size_t i = 0; i < GSU_PHASE_NUM; i++) {
-			DE_MUX_GSU1->HCOEF_REG[i] = lanczos2_coef[pt_coef + i];
-		}
-		DE_MUX_GSU1->CTRL_REG = 1 | 0x10;
-#endif
 	LOG_D("de: commiting");
 	de_commit();
 }
@@ -294,63 +299,54 @@ uint32_t de_layer_get_w(void)
 
 void *de_layer_get_fb(void)
 {
-	uint8_t idx = layers.layer[0].fb_idx;
-
-	return layers.layer[0].fb[idx];
+	return layers.layer[0].fb[layers.layer[0].fb_idx];
 }
 
+/* Double buffering (fb_dbl): request swap, done at next vblank */
 int de_layer_swap_done(void)
 {
-	if (layers.layer[0].fb_dbl == 0)
-		return 1;
-
-	uint32_t sp;
-
-	//!portENTER_CRITICAL();
-	sp = layers.layer[0].swap_pending == 0;
-	//!portEXIT_CRITICAL();
-
-	return sp;
+	return !layers.layer[0].fb_dbl || !layers.layer[0].swap_pending;
 }
 
 void de_layer_swap(void)
 {
-	//!portENTER_CRITICAL();
 	layers.layer[0].swap_pending = 1;
-	//!portEXIT_CRITICAL();
 }
 
-void de_layer_register_semaphore() //! SemaphoreHandle_t s)
+/* Placeholder for an RTOS semaphore given at vblank */
+void de_layer_register_semaphore(void)
 {
-	//layers.layer[0].semaphore = s;
 }
 
+/* Called from TCON vblank interrupt */
 void de_int_vblank(void)
 {
-	uint32_t changed = 0;
+	int changed = 0;
 
 	for (uint32_t i = 0; i < ARRAY_SIZE(layers.layer); i++) {
-		if (layers.layer[i].fb_dbl == 0) continue;
+		if (!layers.layer[i].fb_dbl || !layers.layer[i].swap_pending)
+			continue;
 
-		if (layers.layer[i].swap_pending) {
-			uint8_t idx = layers.layer[i].fb_idx;
-
-			DE_MUX_OVL_UI1->LAYER[i].TOP_LADD = (uint32_t)(uintptr_t)layers.layer[0].fb[idx];
-
-			idx = !idx;
-
-			layers.layer[i].fb_idx = idx;
-			layers.layer[i].swap_pending = 0;
-			changed = 1;
-		}
-
-/*		if (layers.layer[i].semaphore != NULL) {
-			BaseType_t xHigherPriorityTaskWoken;
-			xSemaphoreGiveFromISR(layers.layer[i].semaphore, &xHigherPriorityTaskWoken);
-		} */
+		uint32_t idx = layers.layer[i].fb_idx;
+		DE_MUX_OVL_UI1->LAYER[i].TOP_LADD = (uint32_t)(uintptr_t)layers.layer[i].fb[idx];
+		layers.layer[i].fb_idx = !idx;
+		layers.layer[i].swap_pending = 0;
+		changed = 1;
 	}
 
-	if (changed) {
+	if (changed)
 		de_commit();
-	}
+}
+
+/* Console command "de": mixer state */
+void de_test(void)
+{
+	LOG_I("de: GLB CTL 0x%x STS 0x%x SIZE 0x%08x", DE_MUX_GLB->CTL, DE_MUX_GLB->STS, DE_MUX_GLB->SIZE);
+	LOG_I("de: BLD FILL 0x%x RT 0x%x SIZE 0x%08x", DE_MUX_BLD->FILLCOLOR_CTL, DE_MUX_BLD->CH_RTCTL, DE_MUX_BLD->SIZE);
+	for (int p = 0; p < 2; p++)
+		LOG_I("de: pipe %d size 0x%08x offset 0x%08x", p, DE_MUX_BLD->PIPE[p].CH_ISIZE, DE_MUX_BLD->PIPE[p].CH_OFFSET);
+	LOG_I("de: V ATTCTL 0x%08x addr 0x%08x, UI ATTCTL 0x%08x addr 0x%08x, GSU 0x%x",
+	      DE_MUX_OVL_V->LAYER[0].ATTCTL, DE_MUX_OVL_V->LAYER[0].TOP_LADD0,
+	      DE_MUX_OVL_UI1->LAYER[0].ATTCTL, DE_MUX_OVL_UI1->LAYER[0].TOP_LADD, DE_MUX_GSU1->CTRL_REG);
+	LOG_I("de: commit %s", de_commit_wait() ? "pending (no vsync?)" : "ok");
 }

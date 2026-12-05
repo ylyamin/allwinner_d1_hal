@@ -1,270 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * File: twi.c
+ * Author: ylyamin
+ * TWI (I2C) master, polling, 7 bit address
  */
 #include "platform.h"
 #include "gpio.h"
 #include "ccu.h"
 #include "log.h"
 #include "twi.h"
-#include "irq.h"
 
-enum {
-	I2C_STAT_BUS_ERROR	= 0x00,
-	I2C_STAT_TX_START	= 0x08,
-	I2C_STAT_TX_RSTART	= 0x10,
-	I2C_STAT_TX_AW_ACK	= 0x18,
-	I2C_STAT_TX_AW_NAK	= 0x20,
-	I2C_STAT_TXD_ACK	= 0x28,
-	I2C_STAT_TXD_NAK	= 0x30,
-	I2C_STAT_LOST_ARB	= 0x38,
-	I2C_STAT_TX_AR_ACK	= 0x40,
-	I2C_STAT_TX_AR_NAK	= 0x48,
-	I2C_STAT_RXD_ACK	= 0x50,
-	I2C_STAT_RXD_NAK	= 0x58,
-	I2C_STAT_IDLE		= 0xf8,
+/* TWI_CNTR */
+#define CNTR_A_ACK      BV(2)
+#define CNTR_INT_FLAG   BV(3)   /* write 1 to clear: next bus step */
+#define CNTR_M_STP      BV(4)
+#define CNTR_M_STA      BV(5)
+#define CNTR_BUS_EN     BV(6)
+
+/* TWI_STAT, master states */
+#define STAT_START      0x08
+#define STAT_RSTART     0x10
+#define STAT_AW_ACK     0x18    /* address + write sent, ACK */
+#define STAT_TXD_ACK    0x28    /* data sent, ACK */
+#define STAT_AR_ACK     0x40    /* address + read sent, ACK */
+#define STAT_RXD_ACK    0x50    /* data received, ACK sent */
+#define STAT_RXD_NAK    0x58    /* data received, NAK sent */
+
+#define TIMEOUT_US      1000
+
+/* SCL/SDA: TWI0 PB10/11, TWI1 PB4/5, TWI2 PB0/1, TWI3 PB6/7, function 4 */
+static struct gpio_t twi_gpio[] = {
+	{ .gpio = GPIOB, .mode = GPIO_MODE_FNC4, .pupd = GPIO_PUPD_UP, .drv = GPIO_DRV_3 },
 };
 
-enum {
-	I2C_M_TEN			= 0x0010,
-	I2C_M_RD			= 0x0001,
-	I2C_M_STOP			= 0x8000,
-	I2C_M_NOSTART		= 0x4000,
-	I2C_M_REV_DIR_ADDR	= 0x2000,
-	I2C_M_IGNORE_NAK	= 0x1000,
-	I2C_M_NO_RD_ACK		= 0x0800,
-	I2C_M_RECV_LEN		= 0x0400,
-};
-
-struct i2c_msg_t {
-	uint8_t addr;
-	uint8_t flags;
-	uint8_t len;
-	void * buf;
-};
-
-/*
-* Fin is APB CLOCK INPUT;
-* Fsample = F0 = Fin/2^CLK_N;
-* F1 = F0/(CLK_M+1);
-* Foscl = F1/10 = Fin/(2^CLK_N * (CLK_M+1)*10);
-* Foscl is clock SCL;100KHz or 400KHz
-*
-* clk_in: apb clk clock
-* sclk_req: freqence to set in HZ
-* For 400 kHz full speed 2-wire, CLK_N = 1, CLK_M = 2
-*/
-
-void twi_set_clock(TWI_TypeDef *twi, uint32_t tgtfreq)
+/* SCL = APB1 / (10 * (M + 1) * 2^N): highest not above freq */
+static void twi_set_clock(TWI_TypeDef *twi, uint32_t freq)
 {
-	int apb1 = ccu_apb1_clk_get();
-	int freq, delta, best_n = 7, best_m = 15;
+	uint32_t apb = ccu_apb1_clk_get();
+	uint32_t best = 0, best_m = 15, best_n = 7;
 
-	for (int n = 0; n <= 7; n++) {
-		for (int m = 0; m <= 15; m++) {
-			freq = apb1 / (10 * (m + 1) * (1 << n));
-			delta = tgtfreq - freq;
-			if (delta == 0)
-			{
-				best_n = n;
+	for (uint32_t n = 0; n < 8; n++) {
+		for (uint32_t m = 0; m < 16; m++) {
+			uint32_t f = apb / (10 * (m + 1) * (1U << n));
+			if (f <= freq && f > best) {
+				best = f;
 				best_m = m;
-				break;
+				best_n = n;
 			}
 		}
 	}
 	twi->TWI_CCR = (best_m << 3) | best_n;
 }
 
-static int i2c_wait_status(TWI_TypeDef *twi)
+static int twi_wait(TWI_TypeDef *twi, uint32_t mask, uint32_t val)
 {
-	unsigned long timeout = get_time_ms() + 1;
+	unsigned long t = get_time_us();
 
-	do {
-		if(twi->TWI_CNTR & (1 << 3))
-			return twi->TWI_STAT;
-	} while(get_time_ms() < timeout);
-
-	return I2C_STAT_BUS_ERROR;
-}
-
-static int i2c_start(TWI_TypeDef *twi)
-{
-	twi->TWI_CNTR |= (1 << 5) | (1 << 3);
-
-	unsigned long timeout = get_time_ms() + 1;
-
-	do {
-		if(!(twi->TWI_CNTR & (1 << 5)))
-			break;
-	} while(get_time_ms() < timeout);
-
-	return i2c_wait_status(twi);
-}
-
-static int i2c_stop(TWI_TypeDef *twi)
-{
-	twi->TWI_CNTR |= (1 << 4) | (1 << 3);
-
-	unsigned long  timeout = get_time_ms() + 1;
-
-	do {
-		if(!(twi->TWI_CNTR & (1 << 4)))
-			break;
-	} while(get_time_ms() < timeout);
-
-	return i2c_wait_status(twi);
-}
-
-static int i2c_send_data(TWI_TypeDef *twi, uint8_t data)
-{
-	twi->TWI_DATA = data;
-	twi->TWI_CNTR |= (1 << 3);
-	return i2c_wait_status(twi);
-}
-
-static int i2c_read(TWI_TypeDef *twi, struct i2c_msg_t * msg)
-{
-	uint8_t * p = msg->buf;
-	int len = msg->len;
-
-	if(i2c_send_data(twi, (uint8_t)(msg->addr << 1 | 1)) != I2C_STAT_TX_AR_ACK)
-		return -1;
-
-	twi->TWI_CNTR |= (1 << 2);
-
-	while(len > 0)
-	{
-		if(len == 1)
-		{
-			twi->TWI_CNTR = (twi->TWI_CNTR & ~(1 << 2)) | (1 << 3);
-			if(i2c_wait_status(twi) != I2C_STAT_RXD_NAK)
-				return -1;
-		}
-		else
-		{
-			twi->TWI_CNTR |= (1 << 3);
-			if(i2c_wait_status(twi) != I2C_STAT_RXD_ACK)
-				return -1;
-		}
-		*p++ = twi->TWI_DATA;
-		len--;
-	}
-	return 0;
-}
-
-static int i2c_write(TWI_TypeDef *twi, struct i2c_msg_t * msg)
-{
-	uint8_t * p = msg->buf;
-	int len = msg->len;
-
-	if(i2c_send_data(twi, (uint8_t)(msg->addr << 1)) != I2C_STAT_TX_AW_ACK)
-		return -1;
-		
-	while(len > 0)
-	{
-		if(i2c_send_data(twi, *p++) != I2C_STAT_TXD_ACK)
+	while ((twi->TWI_CNTR & mask) != val)
+		if (get_time_us() - t > TIMEOUT_US)
 			return -1;
-		len--;
-	}
 	return 0;
 }
 
-static int i2c_xfer(TWI_TypeDef *twi, struct i2c_msg_t * msgs, int num)
+/* One bus step: set control bits, clear INT_FLAG, wait next state */
+static int twi_step(TWI_TypeDef *twi, uint32_t bits, uint32_t stat)
 {
-	struct i2c_msg_t * pmsg = msgs;
-	int i, res;
-
-	if(!msgs || num <= 0)
-		return 0;
-
-	if(i2c_start(twi) != I2C_STAT_TX_START)
-		return 0;
-
-	for(i = 0; i < num; i++, pmsg++)
-	{
-		if(i != 0)
-		{
-			if(i2c_start(twi) != I2C_STAT_TX_RSTART)
-				break;
-		}
-		if(pmsg->flags & I2C_M_RD)
-			res = i2c_read(twi, pmsg);
-		else
-			res = i2c_write(twi, pmsg);
-		if(res < 0)
-			break;
-	}
-	i2c_stop(twi);
-
-	return i;
+	twi->TWI_CNTR = CNTR_BUS_EN | CNTR_INT_FLAG | bits;
+	if (twi_wait(twi, CNTR_INT_FLAG, CNTR_INT_FLAG))
+		return -1;
+	return (twi->TWI_STAT == stat) ? 0 : -1;
 }
 
-void i2c_master_set(TWI_TypeDef *twi, uint8_t dev_addr, uint8_t reg_addr, uint8_t value)
+static int twi_send(TWI_TypeDef *twi, uint8_t byte, uint32_t stat)
 {
-	struct i2c_msg_t msg[1];
-	uint8_t data[2] = { reg_addr, value };
-
-	msg[0].addr = dev_addr;
-	msg[0].buf =  &data;
-	msg[0].flags = 0;
-	msg[0].len = sizeof(data);
-
-	i2c_xfer(twi, &msg[0], 1);
+	twi->TWI_DATA = byte;
+	return twi_step(twi, 0, stat);
 }
 
-uint8_t i2c_master_get(TWI_TypeDef *twi, uint8_t dev_addr, uint8_t reg_addr)
+static void twi_stop(TWI_TypeDef *twi)
 {
-	struct i2c_msg_t msg[2];
-	uint8_t data[1] = { reg_addr };
-
-	msg[0].addr  = dev_addr;
-	msg[0].buf   = &data;
-	msg[0].flags = 0;
-	msg[0].len   = sizeof(data);
-
-	msg[1].addr   = dev_addr;
-	msg[1].buf    = &data;
-	msg[1].flags = I2C_M_RD;
-	msg[1].len    = sizeof(data);
-
-	i2c_xfer(twi, &msg[0], 2);
-
-	return data[0];
+	/* no INT_FLAG after STOP: wait for M_STP to clear */
+	twi->TWI_CNTR = CNTR_BUS_EN | CNTR_INT_FLAG | CNTR_M_STP;
+	twi_wait(twi, CNTR_M_STP, 0);
 }
 
-struct gpio_t twi_gpio[2] = {
-		//TWI0
-		{ // sck
-			.gpio = GPIOB,
-			.pin = BV(10),
-			.mode = GPIO_MODE_FNC4,
-			.pupd = GPIO_PUPD_UP,
-			.drv = GPIO_DRV_3,
-			//.state = GPIO_SET
-		},
-		{ // sda
-			.gpio = GPIOB,
-			.pin = BV(11),
-			.mode = GPIO_MODE_FNC4,
-			.pupd = GPIO_PUPD_UP,
-			.drv = GPIO_DRV_3,
-			//.state = GPIO_SET
-		},
-};
-
-void twi_init(TWI_TypeDef *twi, uint32_t freq)
+int twi_init(TWI_TypeDef *twi, uint32_t freq)
 {
 	LOG_D("twi_init");
-	
-	if (twi == TWI0) {twi_gpio[0].pin = BV(10); twi_gpio[1].pin = BV(11);}
-	if (twi == TWI1) {twi_gpio[0].pin = BV(4);  twi_gpio[1].pin = BV(5); }
-	if (twi == TWI2) {twi_gpio[0].pin = BV(0);  twi_gpio[1].pin = BV(1); }
-	if (twi == TWI3) {twi_gpio[0].pin = BV(6);  twi_gpio[1].pin = BV(7); }
 
+	uint32_t pins = (twi == TWI0) ? BV(10) | BV(11) :
+			(twi == TWI1) ? BV(4)  | BV(5)  :
+			(twi == TWI2) ? BV(0)  | BV(1)  : BV(6) | BV(7);
+	twi_gpio[0].pin = pins;
 	gpio_init(twi_gpio, ARRAY_SIZE(twi_gpio));
-	
+
 	ccu_twi_enable(twi);
+
+	twi->TWI_SRST = BV(0);
+	for (int i = 0; i < 1000 && (twi->TWI_SRST & BV(0)); i++)
+		;
 	twi_set_clock(twi, freq);
-	
-	twi->TWI_CNTR = (1 << 6);
-	twi->TWI_SRST = (1 << 0);
+	twi->TWI_CNTR = CNTR_BUS_EN;
+	return 0;
+}
+
+/* Write wlen bytes, then (repeated START) read rlen bytes */
+int twi_xfer(TWI_TypeDef *twi, uint8_t addr, const uint8_t *wbuf, size_t wlen, uint8_t *rbuf, size_t rlen)
+{
+	int ret = -1;
+
+	if (twi_step(twi, CNTR_M_STA, STAT_START))
+		goto stop;
+
+	if (wlen) {
+		if (twi_send(twi, addr << 1, STAT_AW_ACK))
+			goto stop;
+		for (size_t i = 0; i < wlen; i++)
+			if (twi_send(twi, wbuf[i], STAT_TXD_ACK))
+				goto stop;
+		if (rlen && twi_step(twi, CNTR_M_STA, STAT_RSTART))
+			goto stop;
+	}
+
+	if (rlen) {
+		if (twi_send(twi, (addr << 1) | 1, STAT_AR_ACK))
+			goto stop;
+		for (size_t i = 0; i < rlen; i++) {
+			int last = (i == rlen - 1);
+			/* ACK every byte, NAK the last one */
+			if (twi_step(twi, last ? 0 : CNTR_A_ACK, last ? STAT_RXD_NAK : STAT_RXD_ACK))
+				goto stop;
+			rbuf[i] = twi->TWI_DATA;
+		}
+	}
+	ret = 0;
+stop:
+	twi_stop(twi);
+	return ret;
+}
+
+int twi_write_reg(TWI_TypeDef *twi, uint8_t addr, uint8_t reg, uint8_t val)
+{
+	uint8_t buf[2] = { reg, val };
+	return twi_xfer(twi, addr, buf, 2, NULL, 0);
+}
+
+int twi_read_reg(TWI_TypeDef *twi, uint8_t addr, uint8_t reg, uint8_t *val)
+{
+	return twi_xfer(twi, addr, &reg, 1, val, 1);
+}
+
+/* Console command "twi": scan TWI0, AXP228 answers at 0x34 */
+void twi_test(void)
+{
+	int found = 0;
+
+	for (uint8_t addr = 0x08; addr < 0x78; addr++) {
+		uint8_t val;
+		if (twi_xfer(TWI0, addr, NULL, 0, &val, 1) == 0) {
+			LOG_I("twi: device at 0x%x", addr);
+			found++;
+		}
+	}
+	LOG_I("twi: %d devices", found);
 }

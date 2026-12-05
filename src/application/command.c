@@ -5,6 +5,16 @@
 #include <ccu.h>
 #include <string.h>
 #include <gpio.h>
+#include <uart.h>
+#include <timer.h>
+#include <thermal.h>
+#include <led.h>
+#include <gr.h>
+#include <g2d.h>
+#include <de.h>
+#ifdef CONFIG_USE_TWI
+#include <twi.h>
+#endif
 #ifdef CONFIG_USE_SMHC
 #include <smhc.h>
 #endif
@@ -27,6 +37,17 @@ commands_t commands[] = {
     {.cmd = "doom",     .hlp = "doom game",     .func = doom_task_run,  },
 #endif
     {.cmd = "fan",      .hlp = "turn on fan",   .func = cmd_fan,        },
+    {.cmd = "gpio",     .hlp = "GPIO port registers", .func = gpio_test, },
+    {.cmd = "uart",     .hlp = "UART settings + characters", .func = uart_test, },
+    {.cmd = "timer",    .hlp = "TIMER0 1 kHz interrupts", .func = timer_test, },
+    {.cmd = "thermal",  .hlp = "temperature + calibration", .func = thermal_test, },
+    {.cmd = "led",      .hlp = "blink status LED", .func = led_test, },
+    {.cmd = "gr",       .hlp = "drawing self check", .func = gr_test, },
+    {.cmd = "g2d",      .hlp = "G2D rotate 90 check", .func = g2d_test, },
+    {.cmd = "de",       .hlp = "display mixer state", .func = de_test, },
+#ifdef CONFIG_USE_TWI
+    {.cmd = "twi",      .hlp = "TWI0 bus scan", .func = twi_test, },
+#endif
 #ifdef CONFIG_USE_SMHC
     {.cmd = "sd",       .hlp = "SD card init + read test", .func = smhc_test, },
 #endif
