@@ -11,6 +11,9 @@
 #include "doomdef.h"
 #include "doomtype.h"
 #include <g2d.h>
+#ifdef CONFIG_USE_AUDIO
+#include <audio.h>
+#endif
 
 extern tlsf_t mem_pool;
 extern struct fifo_t keyboard_fifo;
@@ -104,10 +107,99 @@ char* doom_getenv_fnc(const char* var)
     return "/home"; 
 }
 
+#ifdef CONFIG_USE_AUDIO
+/*
+ * Doom sound
+ *
+ * Doom mixes its sound effects at 11025 Hz, the codec plays 48000 Hz.
+ * Two sides meet in a ring buffer:
+ *
+ *   main loop                      ring                  audio IRQ (every 1024 frames)
+ *   doom_sound_pump()  --writes-->  snd_ring  --reads-->  doom_sound_fill()
+ *   doom_get_sound_buffer()         11025 Hz              resample to 48000 Hz
+ *                                                          -> DMA -> DAC -> speakers
+ *
+ * - Mixing runs in the main loop, same place as the game logic, so the
+ *   sound channels are never changed while they are being mixed.
+ * - The pump asks Doom for a new chunk only when the ring has room,
+ *   so the speed of the DAC sets the speed of the sound.
+ * - snd_wr / snd_rd count frames written / read and only grow.
+ *   Fill level = snd_wr - snd_rd, position in ring = counter & (SND_RING - 1).
+ *   Only the pump changes snd_wr, only the IRQ changes snd_rd.
+ * - Ring size is the delay: 1024 frames = 93 ms max. Bigger ring is safer
+ *   against crackle when the main loop is slow, but sound comes later.
+ */
+#define SND_RING    1024    /* stereo frames, power of 2 */
+#define SND_CHUNK   512     /* frames per doom_get_sound_buffer() */
+
+/* Doom frames per one output frame, fixed point 16.16: 11025/48000 = 0.2297 */
+#define SND_STEP    ((DOOM_SAMPLERATE << 16) / AUDIO_RATE)
+
+static int16_t snd_ring[SND_RING * 2];      /* L, R, L, R ... */
+static volatile uint32_t snd_wr, snd_rd;
+static uint32_t snd_frac;                   /* position between two Doom frames, 0..0xFFFF */
+
+/* Main loop: keep the ring full */
+static void doom_sound_pump(void)
+{
+    while (SND_RING - (snd_wr - snd_rd) >= SND_CHUNK)
+    {
+        /* Doom mixes the next 512 stereo frames of all playing sounds */
+        short *s = doom_get_sound_buffer();
+        for (int i = 0; i < SND_CHUNK; i++)
+        {
+            uint32_t w = (snd_wr + i) & (SND_RING - 1);
+            snd_ring[2 * w]     = s[2 * i];
+            snd_ring[2 * w + 1] = s[2 * i + 1];
+        }
+        /* samples must be in the ring before the IRQ sees the new snd_wr */
+        __asm__ volatile("" ::: "memory");
+        snd_wr += SND_CHUNK;
+    }
+}
+
+/* Linear interpolation: a + (b - a) * frac, frac 0..0xFFFF means 0..1 */
+static int16_t lerp(int16_t a, int16_t b, uint32_t frac)
+{
+    return a + (((int32_t)b - a) * (int32_t)(frac >> 4) >> 12);
+}
+
+/*
+ * Audio IRQ: make 48 kHz frames from 11025 Hz ring.
+ * For every output frame take two neighbour Doom frames r0, r1 and
+ * a point between them (snd_frac). Each output frame moves 0.2297 Doom
+ * frames forward, so one Doom frame is used for about 4.35 output frames.
+ */
+static void doom_sound_fill(int16_t *b, int frames)
+{
+    for (int i = 0; i < frames; i++)
+    {
+        /* ring empty (main loop was too slow): play silence */
+        if (snd_wr - snd_rd < 2)
+        {
+            b[2 * i] = b[2 * i + 1] = 0;
+            continue;
+        }
+        uint32_t r0 = snd_rd & (SND_RING - 1);
+        uint32_t r1 = (snd_rd + 1) & (SND_RING - 1);
+        b[2 * i]     = lerp(snd_ring[2 * r0],     snd_ring[2 * r1],     snd_frac);
+        b[2 * i + 1] = lerp(snd_ring[2 * r0 + 1], snd_ring[2 * r1 + 1], snd_frac);
+
+        /* step forward, integer part moves to the next Doom frame */
+        snd_frac += SND_STEP;
+        snd_rd   += snd_frac >> 16;
+        snd_frac &= 0xFFFF;
+    }
+}
+#endif
+
 void doom_exit_fnc(int code)
 {
     doom_run = 0;
     de_pipe(1,0);
+#ifdef CONFIG_USE_AUDIO
+    audio_stop();
+#endif
 }
 
 void doom_task_init(void)
@@ -197,8 +289,17 @@ void doom_task_run(void)
 
     last_tic = I_GetTime();
 
+#ifdef CONFIG_USE_AUDIO
+    snd_wr = snd_rd = snd_frac = 0;
+    doom_sound_pump();
+    audio_start(doom_sound_fill);
+#endif
+
     while(doom_run)
-    {   
+    {
+#ifdef CONFIG_USE_AUDIO
+        doom_sound_pump();
+#endif
         usb_task_exec();
         if (doom_task_exec())
         {

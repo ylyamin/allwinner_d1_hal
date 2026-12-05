@@ -13,7 +13,7 @@ Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t11
 - SD scard upport
 - dcache, DMA
 - lightwait bootloader
-- audio
+- audio with volume control
 
 ## Executed at hardware such as:
 - [ClockworkPi DevTerm R-01](https://www.clockworkpi.com/home-devterm)
@@ -159,7 +159,6 @@ https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
 https://whycan.com/t_11784.html <br>
 
 ## TODO
-- Audio codec + DMA: sound
 - Saund in doom
 - Cleanup: compile warnings, unused code, one driver style
 - license GPL-3
