@@ -13,6 +13,9 @@
 #include <tcon_lcd.h>
 #include <thermal.h>
 #include <axp228.h>
+#ifdef CONFIG_USE_AUDIO
+#include <audio.h>
+#endif
 
 #define BG_COLOR_1 0x0f00004f
 #define BG_COLOR_2 0x0f00004f0f00004f
@@ -240,10 +243,14 @@ void gui(void)
 {
     uint32_t gui_shift_x = 0;
     int num1,num2;
-    char str_out1[20], str_out2[30];
+    char str_out1[20], str_out2[40];
 
     num1 = tfp_sprintf(str_out1, "AWH Terminal");
+#ifdef CONFIG_USE_AUDIO
+    num2 = tfp_sprintf(str_out2, "Vol:%3d%% Tem:%2dC Bat:%3d%%", audio_volume_get(), ths_get_temp(), axp_battery_get_soc(TWI0));
+#else
     num2 = tfp_sprintf(str_out2, "Tem:%2dC Bat:%3d%%", ths_get_temp(), axp_battery_get_soc(TWI0));
+#endif
 
     for(int j = 0; j < num1; j++)
     {

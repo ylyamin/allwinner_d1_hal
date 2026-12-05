@@ -16,6 +16,8 @@ typedef void (*audio_fill_t)(int16_t *buf, int frames);
 void audio_init(void);
 void audio_start(audio_fill_t fill);
 void audio_stop(void);
+void audio_volume(int percent);
+int  audio_volume_get(void);
 void audio_test(void);
 
 #endif

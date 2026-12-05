@@ -28,6 +28,9 @@
 #include <uart.h>
 #include <log.h>
 #include <console_task.h>
+#ifdef CONFIG_USE_AUDIO
+#include <audio.h>
+#endif
 
 //--------------------------------------------------------------------+
 // MACRO TYPEDEF CONSTANT ENUM DECLARATION
@@ -324,4 +327,16 @@ static void process_generic_report(uint8_t dev_addr, uint8_t instance, uint8_t c
       default: break;
     }
   }
+
+#ifdef CONFIG_USE_AUDIO
+  /* Keyboard volume key: Volume Down, Fn + Volume Up */
+  if ( rpt_info->usage_page == HID_USAGE_PAGE_CONSUMER && len >= 2 )
+  {
+    uint16_t code = report[0] | (report[1] << 8);
+    if (code == HID_USAGE_CONSUMER_VOLUME_INCREMENT)
+      audio_volume(audio_volume_get() + 10);
+    else if (code == HID_USAGE_CONSUMER_VOLUME_DECREMENT)
+      audio_volume(audio_volume_get() - 10);
+  }
+#endif
 }

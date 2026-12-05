@@ -43,6 +43,7 @@ static audio_fill_t fill_fn;
 static volatile int next;
 static volatile int irq_cnt;
 static volatile int stopping;
+static int volume = 100;
 
 #ifdef AUDIO_AMP
 static struct gpio_t amp_gpio[] = {
@@ -71,7 +72,7 @@ void audio_init(void)
 	/* Digital: 48 kHz, 16 bit, stereo, volume 0 dB */
 	AUDIO_CODEC->AC_DAC_FIFOC = (AUDIO_CODEC->AC_DAC_FIFOC & ~(FIFOC_FS_MASK | FIFOC_MONO | FIFOC_24BIT)) |
 	                            FIFOC_FS_48K | FIFOC_MODE_LSB;
-	AUDIO_CODEC->DAC_VOL_CTRL = BV(16) | (0xA0 << 8) | 0xA0;
+	audio_volume(volume);
 	AUDIO_CODEC->AC_DAC_DPC |= BV(31);
 
 	/* Analog: DACL, DACR, headphone driver 0 dB */
@@ -80,8 +81,31 @@ void audio_init(void)
 
 #ifdef AUDIO_AMP
 	gpio_set(&amp_gpio[0], GPIO_SET);
-	gpio_set(&amp_gpio[1], GPIO_SET);
 #endif
+}
+
+/* Speaker amplifier only on while playing: no pop at power off */
+static void audio_amp(int on)
+{
+#ifdef AUDIO_AMP
+	gpio_set(&amp_gpio[1], on ? GPIO_SET : GPIO_RESET);
+#else
+	(void)on;
+#endif
+}
+
+/* 100% = 0 dB, -6 dB per 10%, 0% = mute. DAC_VOL: 0xA0 = 0 dB, 0.75 dB/step */
+void audio_volume(int percent)
+{
+	volume = MAX(0, MIN(100, percent));
+
+	uint32_t v = volume ? 0xA0 - (100 - volume) * 8 / 10 : 0;
+	AUDIO_CODEC->DAC_VOL_CTRL = BV(16) | (v << 8) | v;
+}
+
+int audio_volume_get(void)
+{
+	return volume;
 }
 
 static void fade_out(int16_t *b, int frames)
@@ -135,6 +159,7 @@ void audio_start(audio_fill_t fill)
 	irq_cnt = 0;
 	stopping = 0;
 	dmac_irq(AUDIO_DMA_CH, DMAC_IRQ_PKG, audio_irq, NULL);
+	audio_amp(1);
 	dmac_start(AUDIO_DMA_CH, desc);
 	AUDIO_CODEC->AC_DAC_FIFOC |= FIFOC_FLUSH | FIFOC_DRQ_EN;
 }
@@ -145,6 +170,7 @@ void audio_stop(void)
 	unsigned long t = get_time_ms();
 	stopping = 1;
 	while (stopping < 4 && get_time_ms() - t < 200);
+	audio_amp(0);
 
 	AUDIO_CODEC->AC_DAC_FIFOC &= ~FIFOC_DRQ_EN;
 	dmac_stop(AUDIO_DMA_CH);
@@ -161,12 +187,15 @@ static const int16_t sine_1k[48] = {
 	 -6928,  -6347,  -5657,  -4870,  -4000,  -3061,  -2071,  -1044,
 };
 static int phase;
+static int frame_cnt;
 
+/* First second left channel, then right */
 static void beep_fill(int16_t *b, int frames)
 {
 	for (int i = 0; i < frames; i++) {
-		b[2 * i]     = sine_1k[phase];
-		b[2 * i + 1] = sine_1k[phase];
+		int left = frame_cnt++ < AUDIO_RATE;
+		b[2 * i]     = left ? sine_1k[phase] : 0;
+		b[2 * i + 1] = left ? 0 : sine_1k[phase];
 		if (++phase == ARRAY_SIZE(sine_1k))
 			phase = 0;
 	}
@@ -175,9 +204,11 @@ static void beep_fill(int16_t *b, int frames)
 void audio_test(void)
 {
 	phase = 0;
+	frame_cnt = 0;
+	LOG_I("audio: 1 kHz left 1 s, right 1 s");
 	audio_start(beep_fill);
-	delay_ms(1000);
+	delay_ms(2000);
 	int cnt = irq_cnt;
 	audio_stop();
-	LOG_I("audio: 1 kHz 1 s, %d buffers refilled (expected ~%d)", cnt, AUDIO_RATE / AUDIO_FRAMES);
+	LOG_I("audio: %d buffers refilled (expected ~%d)", cnt, 2 * AUDIO_RATE / AUDIO_FRAMES);
 }
