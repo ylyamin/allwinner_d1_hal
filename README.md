@@ -182,18 +182,21 @@ https://forum.clockworkpi.com/t/r-01-library-for-small-os/15602 <br>
 https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
 https://whycan.com/t_11784.html <br>
 
-## TODO:
-- DMA
-- Audio codec to produce sound
-- UART output is blocking change to IRQ
-- change license to GPT-3
-- clean compiling errors
-- G2D more functions
-- PNG and Alpha channel
-- ehci/ohci auto switch
-- LCD output double buffered
-- Do as library *.a and external appliations
+## TODO
+- DMA: memory to memory, polling (`dma` command)
+- DMA: interrupts, linked descriptors
+- Audio codec + DMA: sound
+- Saund in doom
+- Cleanup: compile warnings, unused code, one driver style
+- license GPL-3
+- UART: TX by IRQ / DMA instead of blocking
+- SD: SMHC internal DMA instead of FIFO
+- Timer: timer IRQ, delete unused `timer.c`
+- G2D: more functions, PNG and alpha channel
+- LCD: double buffered output
+- USB: EHCI/OHCI auto switch
+- Library `*.a` and external applications
 - FreeRTOS
-- Changelog
+- PWM: LCD backlight
+- Watchdog: `reboot` command
 
-d1/all https://github.com/smaeul/linux

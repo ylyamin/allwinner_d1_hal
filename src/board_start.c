@@ -10,6 +10,7 @@
 #include <irq.h>
 #include <twi.h>
 #include <cache.h>
+#include <dmac.h>
 
 extern void main(void);
 
@@ -76,6 +77,10 @@ void board_start(void)
 
 #ifdef CONFIG_USE_DCACHE
 	dcache_enable();
+#endif
+
+#ifdef CONFIG_USE_DMAC
+	dmac_init();
 #endif
 
 #ifdef CONFIG_USE_TWI

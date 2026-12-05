@@ -8,6 +8,9 @@
 #ifdef CONFIG_USE_SMHC
 #include <smhc.h>
 #endif
+#ifdef CONFIG_USE_DMAC
+#include <dmac.h>
+#endif
 
 void cmd_help(void);
 extern void logo(void);
@@ -23,6 +26,9 @@ commands_t commands[] = {
     {.cmd = "fan",      .hlp = "turn on fan",   .func = cmd_fan,        },
 #ifdef CONFIG_USE_SMHC
     {.cmd = "sd",       .hlp = "SD card init + read test", .func = smhc_test, },
+#endif
+#ifdef CONFIG_USE_DMAC
+    {.cmd = "dma",      .hlp = "DMA memcpy test", .func = dmac_test, },
 #endif
 };
 
