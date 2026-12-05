@@ -2,9 +2,9 @@
  * File: irq.c
  * Author: ylyamin
  */
-#include <platform.h>
-#include <log.h>
-#include <uart.h>
+#include "platform.h"
+#include "log.h"
+#include "uart.h"
 
 #define IRQ_NUM_MIN 16
 #define IRQ_NUM_MAX 223
@@ -83,7 +83,7 @@ void handle_trap(void)
 		report_exception(mcause, mepc);
 	in_trap = 1;
 
-    if (mcause >> 63) {
+	if (mcause >> 63) {
 		if((mcause & ~(1UL << 63)) < ARRAY_SIZE(interrupt_names))
 		{
 			//LOG_D("Interrupt %d: %s", (mcause & ~(1UL << 63)), interrupt_names[mcause & ~(1UL << 63)]);
@@ -91,14 +91,14 @@ void handle_trap(void)
 		}
 		else
 		{
-			tfp_printf("Unknown interrupt %d\n", mcause & ~(1UL << 63));
+			tfp_printf("Unknown interrupt %d\n", (int)(mcause & ~(1UL << 63)));
 			while(1)
 				;
 		}	
-    } else {
+	} else {
 		/* exceptions always stop (the old code also ended in while(1)) */
 		report_exception(mcause, mepc);
-    }
+	}
 
 	in_trap = 0;
 }
@@ -110,7 +110,7 @@ void handle_interrupt(uint64_t mcause) {
 		csr_write_mip(val & (uint64_t)(mcause & ~(1UL << 63)));
 
 		uint32_t irq = PLIC->PLIC_MCLAIM_REG;
-		if(irq > IRQ_NUM_MIN & irq < IRQ_NUM_MAX)
+		if(irq > IRQ_NUM_MIN && irq < IRQ_NUM_MAX)
 		{
 			//LOG_D("Handle irq: %d",irq);
 			(irq_handlers_array[irq])();
@@ -143,7 +143,7 @@ void irq_disable(int irq)
 
 void irq_assign(int irq, void (*func)(void))
 {
-	if(irq > IRQ_NUM_MIN & irq < IRQ_NUM_MAX)
+	if(irq > IRQ_NUM_MIN && irq < IRQ_NUM_MAX)
 		irq_handlers_array[irq] = func;
 	else
 		tfp_printf("Unknown irq: %d\n",irq);
@@ -156,7 +156,7 @@ void dummy_irq_handler(void)
 
 void init_irq_handlers(void)
 {
- 	for(int i = 0; i < ARRAY_SIZE(irq_handlers_array); i++)
+	for(int i = 0; i < ARRAY_SIZE(irq_handlers_array); i++)
 	{
 		irq_handlers_array[i] = dummy_irq_handler;
 	}	

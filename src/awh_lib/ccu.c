@@ -1,3 +1,6 @@
+/*
+ * File: ccu.c
+ */
 #include "platform.h"
 
 #include "ccu.h"
@@ -14,7 +17,7 @@ static inline uint64_t counter(void)
 {
 	uint64_t cnt;
 	__asm__ __volatile__("csrr %0, time\n" : "=r"(cnt) :: "memory");
-    //__asm__ __volatile__("rdtime %0" : "=r"(cnt)); 
+	//__asm__ __volatile__("rdtime %0" : "=r"(cnt)); 
 	return cnt;
 }
 
@@ -334,34 +337,6 @@ void ccu_video1_pll_set(uint8_t n, uint8_t m)
 	//ccu_clk_video1_x4 = ccu_video1_x4_to_clk();
 }
 
-static void ccu_ve_pll_set(void)
-{
-	// default 432MHz
-	if(!(CCU->PLL_VE_CTRL_REG & BV(31))) {
-		CCU->PLL_VE_CTRL_REG |= BV(31) | BV(30); // enable pll, ldo
-		CCU->PLL_VE_CTRL_REG |= BV(29); // lock enable
-
-		while (!(CCU->PLL_VE_CTRL_REG & BV(28))); // wait for pll stable
-		delay_us(20);
-
-		//CCU->PLL_VE_CTRL_REG &= ~BV(29); // lock disable
-	}
-}
-
-static void ccu_audio0_pll_set(void)
-{
-	// default AUDIO0(1x) 24.5714MHz
-	if(!(CCU->PLL_AUDIO0_CTRL_REG & BV(31))) {
-		CCU->PLL_AUDIO0_CTRL_REG |= BV(31) | BV(30); // enable pll, ldo
-		CCU->PLL_AUDIO0_CTRL_REG |= BV(29); // lock enable
-
-		while (!(CCU->PLL_AUDIO0_CTRL_REG & BV(28))); // wait for pll stable
-		delay_us(20);
-
-		//CCU->PLL_AUDIO0_CTRL_REG &= ~BV(29); // lock disable
-	}
-}
-
 static void ccu_audio1_pll_set(void)
 {
 	// default AUDIO1 3072MHz
@@ -449,9 +424,6 @@ void ccu_init(void)
 	ccu_peri0_pll_set();
 	//ccu_video0_pll_set(27,2);
 	//ccu_video1_pll_set();
-	//ccu_ve_pll_set();
-	//ccu_audio0_pll_set();
-	//ccu_audio1_pll_set();
 }
 
 uint32_t ccu_perip_x1_clk_get(void)

@@ -220,8 +220,7 @@ void doom_task_init(void)
     doom_set_exit(doom_exit_fnc);
     doom_set_getenv(doom_getenv_fnc);
 
-    char argv[0]; 
-    doom_init(0, *argv, 0);
+    doom_init(0, NULL, 0);
 }
 
 uint8_t key, previous_key, frame_cnt;

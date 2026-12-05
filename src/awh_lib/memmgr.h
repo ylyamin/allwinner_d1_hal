@@ -1,5 +1,8 @@
-#ifndef MEMMGR_h_
-#define MEMMGR_h_
+/*
+ * File: memmgr.h
+ */
+#ifndef MEMMGR_H_
+#define MEMMGR_H_
 
 void memmgr_init(void);
 

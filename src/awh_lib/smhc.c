@@ -33,8 +33,8 @@
 #define RINT_AUTO_CMD_DONE BV(14)
 #define RINT_END_BIT_ERR   BV(15)
 #define RINT_ERRORS        (RINT_RESP_ERR | RINT_RESP_CRC_ERR | RINT_DATA_CRC_ERR | \
-                            RINT_RESP_TIMEOUT | RINT_DATA_TIMEOUT | \
-                            RINT_START_BIT_ERR | RINT_END_BIT_ERR)
+							RINT_RESP_TIMEOUT | RINT_DATA_TIMEOUT | \
+							RINT_START_BIT_ERR | RINT_END_BIT_ERR)
 
 /* SMHC_STATUS */
 #define STATUS_FIFO_EMPTY  BV(2)
@@ -85,7 +85,7 @@ static void smhc_reset(void)
 	SMHC0->SMHC_CTRL = CTRL_SOFT_RST | CTRL_FIFO_RST | CTRL_DMA_RST;
 	unsigned long t = get_time_us();
 	while ((SMHC0->SMHC_CTRL & (CTRL_SOFT_RST | CTRL_FIFO_RST | CTRL_DMA_RST)) &&
-	       get_time_us() - t < TIMEOUT_US);
+		   get_time_us() - t < TIMEOUT_US);
 	SMHC0->SMHC_CTRL |= CTRL_FIFO_AHB;
 	SMHC0->SMHC_RINTSTS = 0xffffffff;
 }
@@ -161,7 +161,7 @@ static int smhc_fifo_xfer(uint8_t *buf, uint32_t bytes, int write)
 
 /* Send a command, optionally with a data phase of blocks * blk_sz bytes */
 static int smhc_cmd(uint32_t idx, uint32_t arg, uint32_t rtype,
-                    uint8_t *data, uint32_t blocks, uint32_t blk_sz, int write)
+					uint8_t *data, uint32_t blocks, uint32_t blk_sz, int write)
 {
 	uint32_t c = CMD_START | CMD_WAIT_PRE_OVER | idx;
 
@@ -210,7 +210,7 @@ static int smhc_cmd(uint32_t idx, uint32_t arg, uint32_t rtype,
 }
 
 static int smhc_acmd(uint32_t idx, uint32_t arg, uint32_t rtype,
-                     uint8_t *data, uint32_t blk_sz)
+					 uint8_t *data, uint32_t blk_sz)
 {
 	if (smhc_cmd(55, card_rca, R1, 0, 0, 0, 0)) return SMHC_ERR;
 	return smhc_cmd(idx, arg, rtype, data, data ? 1 : 0, blk_sz, 0);
@@ -311,7 +311,7 @@ int smhc_init(void)
 	smhc_set_speed();
 
 	LOG_I("smhc: %s card, %u MB", card_type == SMHC_CARD_SDHC ? "SDHC/SDXC" : "SDSC",
-	      card_sectors / 2048);
+		  card_sectors / 2048);
 	return SMHC_OK;
 }
 

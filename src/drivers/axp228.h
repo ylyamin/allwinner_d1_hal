@@ -1,5 +1,8 @@
-#ifndef AXP_H_
-#define AXP_H_
+/*
+ * File: axp228.h
+ */
+#ifndef AXP228_H_
+#define AXP228_H_
 
 #include "platform.h"
 
@@ -15,4 +18,4 @@ void axp_audio_control(TWI_TypeDef *twi, int on_off);
 
 int axp_battery_get_soc(TWI_TypeDef *twi);
 
-#endif /* AXP_H_ */
+#endif /* AXP228_H_ */

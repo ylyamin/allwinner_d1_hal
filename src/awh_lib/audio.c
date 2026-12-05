@@ -71,7 +71,7 @@ void audio_init(void)
 
 	/* Digital: 48 kHz, 16 bit, stereo, volume 0 dB */
 	AUDIO_CODEC->AC_DAC_FIFOC = (AUDIO_CODEC->AC_DAC_FIFOC & ~(FIFOC_FS_MASK | FIFOC_MONO | FIFOC_24BIT)) |
-	                            FIFOC_FS_48K | FIFOC_MODE_LSB;
+								FIFOC_FS_48K | FIFOC_MODE_LSB;
 	audio_volume(volume);
 	AUDIO_CODEC->AC_DAC_DPC |= BV(31);
 
@@ -147,7 +147,7 @@ void audio_start(audio_fill_t fill)
 		dcache_clean(buf[i], sizeof(buf[i]));
 
 		desc[i].cfg  = DMAC_CFG_SRC(DMAC_DRQ_DRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_16) |
-		               DMAC_CFG_DST(DRQ_AUDIO_CODEC, DMAC_IO, DMAC_BURST_8, DMAC_WIDTH_16);
+					   DMAC_CFG_DST(DRQ_AUDIO_CODEC, DMAC_IO, DMAC_BURST_8, DMAC_WIDTH_16);
 		desc[i].src  = (uint32_t)(uintptr_t)buf[i];
 		desc[i].dst  = (uint32_t)(uintptr_t)&AUDIO_CODEC->AC_DAC_TXDATA;
 		desc[i].len  = sizeof(buf[i]);
@@ -179,10 +179,10 @@ void audio_stop(void)
 
 /* Console command "beep": 1 kHz sine, 1 second */
 static const int16_t sine_1k[48] = {
-	     0,   1044,   2071,   3061,   4000,   4870,   5657,   6347,
+		 0,   1044,   2071,   3061,   4000,   4870,   5657,   6347,
 	  6928,   7391,   7727,   7932,   8000,   7932,   7727,   7391,
 	  6928,   6347,   5657,   4870,   4000,   3061,   2071,   1044,
-	     0,  -1044,  -2071,  -3061,  -4000,  -4870,  -5657,  -6347,
+		 0,  -1044,  -2071,  -3061,  -4000,  -4870,  -5657,  -6347,
 	 -6928,  -7391,  -7727,  -7932,  -8000,  -7932,  -7727,  -7391,
 	 -6928,  -6347,  -5657,  -4870,  -4000,  -3061,  -2071,  -1044,
 };

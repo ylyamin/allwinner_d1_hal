@@ -1,8 +1,8 @@
 /*
  * File: smhc.h
  */
-#ifndef SMHC_h_
-#define SMHC_h_
+#ifndef SMHC_H_
+#define SMHC_H_
 
 #include "platform.h"
 

@@ -1,4 +1,7 @@
 /*
+ * File: fifo.c
+ */
+/*
  * 2014-2022 Michal Demin
  *
  * Lock-free implementation of fifo.
@@ -74,12 +77,12 @@ uint32_t fifo_get_free_space(struct fifo_t *b)
 
 void *fifo_get_read_addr(struct fifo_t *b)
 {
-	return (void *) ((uint32_t)b->buffer + b->read * b->e_size);
+	return (void *) ((uintptr_t)b->buffer + b->read * b->e_size);
 }
 
 void *fifo_get_write_addr(struct fifo_t *b)
 {
-	return (void *) ((uint32_t)b->buffer + b->write * b->e_size);
+	return (void *) ((uintptr_t)b->buffer + b->write * b->e_size);
 }
 
 void fifo_read_done(struct fifo_t *b)
@@ -171,27 +174,27 @@ void fifo_write_more(struct fifo_t *b, const void *buf, uint32_t cnt)
 	if ((cnt > 0) && (w >= r)) {
 		uint32_t c = MIN(cnt, b->e_num - w);
 
-		memcpy((void *)((uint32_t)b->buffer + w * b->e_size), buf, c * b->e_size);
+		memcpy((void *)((uintptr_t)b->buffer + w * b->e_size), buf, c * b->e_size);
 
 		w += c;
 		w %= b->e_num;
 		b->write = w;
 
 		cnt -= c;
-		buf = (void*)((uint32_t)buf + c * b->e_size);
+		buf = (void*)((uintptr_t)buf + c * b->e_size);
 	}
 
 	if ((cnt > 0) && (r >= w)) {
 		uint32_t c = MIN(cnt, r - w - 1);
 
-		memcpy((void *)((uint32_t)b->buffer + b->write * b->e_size), buf, c * b->e_size);
+		memcpy((void *)((uintptr_t)b->buffer + b->write * b->e_size), buf, c * b->e_size);
 
 		w += c;
 		w %= b->e_num;
 		b->write = w;
 
 		cnt -= c;
-		buf = (void*)((uint32_t)buf + c * b->e_size);
+		buf = (void*)((uintptr_t)buf + c * b->e_size);
 	}
 #endif
 }

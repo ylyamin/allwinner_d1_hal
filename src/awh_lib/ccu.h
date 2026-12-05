@@ -1,5 +1,8 @@
-#ifndef _CCU_h_
-#define _CCU_h_
+/*
+ * File: ccu.h
+ */
+#ifndef CCU_H_
+#define CCU_H_
 
 #include "platform.h"
 

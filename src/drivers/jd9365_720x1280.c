@@ -1,16 +1,19 @@
 /*
+ * File: jd9365_720x1280.c
+ */
+/*
  * ClockworkPi uConsole R-01 5" MIPI DSI panel, 720x1280, JD9365 controller.
  * Based on the vendor kernel driver cwu50.c and &lcd0 in uc_board.dts
  * (clockworkpi/uConsole Code/patch/r01/20230614/r01_v1.01_230614.patch).
  */
 #include "jd9365_720x1280.h"
-#include <gpio.h>
-#include <ccu.h>
-#include <log.h>
-#include <axp228.h>
-#include <tcon_lcd.h>
-#include <mipi_dsi.h>
-#include <sys/types.h>
+#include "gpio.h"
+#include "ccu.h"
+#include "log.h"
+#include "axp228.h"
+#include "tcon_lcd.h"
+#include "mipi_dsi.h"
+#include "sys/types.h"
 
 extern ssize_t mipi_dsi_dcs_write(const uint8_t *data, size_t len);
 

@@ -1,3 +1,6 @@
+/*
+ * File: uart.c
+ */
 //
 // first uart is initialized by DRAM init code, it is 115200, uart_dma_mode == 0 (also after calling uart_init)
 // 
@@ -12,7 +15,7 @@
 // and scheduler start, there can be no uart output) otherwise you get freeze.
 //
 #include "platform.h"
-#include <config.h>
+#include "config.h"
 
 #include <stdarg.h>
 
@@ -36,10 +39,8 @@
 //uint8_t __attribute__((section(".uart_ram"))) uart_tx_buf[UART_TX_BUF];
 //struct __attribute__((section(".uart_ram"), aligned(16))) dmac_desc_t uart_dmac_desc;
 
-static uint32_t uart_sending_size;
 static volatile int uart_sending;
 
-static int uart_dma_mode = 0;
 //SemaphoreHandle_t uart_mutex;
 
 struct gpio_t uart_gpio[] = {

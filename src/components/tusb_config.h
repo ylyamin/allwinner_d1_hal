@@ -8,9 +8,6 @@
 #ifndef TUSB_CONFIG_H_
 #define TUSB_CONFIG_H_
 
-#ifdef __cplusplus
- extern "C" {
-#endif
 
 #include <platform.h>
 #include <log.h>
@@ -76,8 +73,5 @@
 
 #define CFG_TUD_DFU_XFER_BUFSIZE  64//(TUD_OPT_HIGH_SPEED ? 512 : 64)
 
-#ifdef __cplusplus
- }
-#endif
 
 #endif /* TUSB_CONFIG_H_ */

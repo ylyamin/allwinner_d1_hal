@@ -1,3 +1,6 @@
+/*
+ * File: twi.c
+ */
 #include "platform.h"
 #include "gpio.h"
 #include "ccu.h"
@@ -200,10 +203,10 @@ void i2c_master_set(TWI_TypeDef *twi, uint8_t dev_addr, uint8_t reg_addr, uint8_
 	struct i2c_msg_t msg[1];
 	uint8_t data[2] = { reg_addr, value };
 
-    msg[0].addr = dev_addr;
-    msg[0].buf =  &data;
+	msg[0].addr = dev_addr;
+	msg[0].buf =  &data;
 	msg[0].flags = 0;
-    msg[0].len = sizeof(data);
+	msg[0].len = sizeof(data);
 
 	i2c_xfer(twi, &msg[0], 1);
 }
@@ -213,15 +216,15 @@ uint8_t i2c_master_get(TWI_TypeDef *twi, uint8_t dev_addr, uint8_t reg_addr)
 	struct i2c_msg_t msg[2];
 	uint8_t data[1] = { reg_addr };
 
-    msg[0].addr  = dev_addr;
-    msg[0].buf   = &data;
+	msg[0].addr  = dev_addr;
+	msg[0].buf   = &data;
 	msg[0].flags = 0;
-    msg[0].len   = sizeof(data);
+	msg[0].len   = sizeof(data);
 
-    msg[1].addr   = dev_addr;
-    msg[1].buf    = &data;
-	msg[1].flags |= I2C_M_RD;
-    msg[1].len    = sizeof(data);
+	msg[1].addr   = dev_addr;
+	msg[1].buf    = &data;
+	msg[1].flags = I2C_M_RD;
+	msg[1].len    = sizeof(data);
 
 	i2c_xfer(twi, &msg[0], 2);
 

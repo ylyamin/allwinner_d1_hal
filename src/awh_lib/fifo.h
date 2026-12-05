@@ -1,4 +1,7 @@
 /*
+ * File: fifo.h
+ */
+/*
  * 2010-2022 Michal Demin
  *
  */

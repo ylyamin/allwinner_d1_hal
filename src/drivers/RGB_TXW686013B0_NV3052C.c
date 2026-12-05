@@ -1,8 +1,11 @@
-#include <RGB_TXW686013B0_NV3052C.h>
-#include <gpio.h>
-#include <ccu.h>
-#include <log.h>
-#include <axp228.h>
+/*
+ * File: RGB_TXW686013B0_NV3052C.c
+ */
+#include "RGB_TXW686013B0_NV3052C.h"
+#include "gpio.h"
+#include "ccu.h"
+#include "log.h"
+#include "axp228.h"
 
 /*
 RGB panel TXW686013B0 with IC NV3052C
@@ -78,12 +81,12 @@ LCD             RV_Dock_EXT_3517    GPIO Function
 */
 
 timing_t timing = {
-    .lcd_type = RGB,
+	.lcd_type = RGB,
 	.pixclk = 54330000,//54.23Mhz
-    .lcd_w = 600,      //width 
+	.lcd_w = 600,      //width 
 	.lcd_h = 1280,       //hight
-    .lcd_scale_w = 480,
-    .lcd_scale_h = 1280,
+	.lcd_scale_w = 480,
+	.lcd_scale_h = 1280,
 
 	.hbp = 44,          //horizontal back porch
 	.ht = 600+44+46+2,  //horizontal Total Size 572
@@ -101,10 +104,10 @@ struct gpio_t lcd_gpio[] = {
 		.gpio = GPIOE,
 		.pin = BV(15),  //RST
 		.mode = GPIO_MODE_OUTPUT,
-        .pupd = GPIO_PUPD_UP,
+		.pupd = GPIO_PUPD_UP,
 		.drv = GPIO_DRV_3,
 	},
-    {
+	{
 		.gpio = GPIOD,
 		.pin =  BV(22), //BL
 		.pupd = GPIO_PUPD_UP,
@@ -134,7 +137,7 @@ timing_t LCD_get_param(void)
 
 void LCD_gpio_init(void)
 {
-    gpio_init(lcd_gpio, ARRAY_SIZE(lcd_gpio));
+	gpio_init(lcd_gpio, ARRAY_SIZE(lcd_gpio));
 }
 
 void LCD_bl_open(void)
@@ -149,17 +152,17 @@ void LCD_bl_close(void)
 
 void LCD_panel_init(void)
 {
-    LOG_D("=====================LCD_panel_init 3052\n");
+	LOG_D("=====================LCD_panel_init 3052\n");
 	//axp_LCD_control(TWI0,1);
 
 	panel_reset_1;
 	delay_ms(10);
 	panel_reset_0; 
- 	delay_ms(220);
+	delay_ms(220);
 	panel_reset_1;
- 	delay_ms(120);
+	delay_ms(120);
 
-    LOG_D("=====================LCD_panel_init finish\n");
+	LOG_D("=====================LCD_panel_init finish\n");
 	return;
 }
 

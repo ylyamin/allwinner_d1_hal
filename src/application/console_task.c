@@ -68,7 +68,7 @@ void console_task_init(void)
     fifo_init(&console_string_buf_fifo, console_string_buf, sizeof(uint8_t), STRING_BUFF_SIZE);
     fifo_init(&console_new_line_buf_fifo, console_new_line_buf, sizeof(uint32_t), NEW_LINE_BUFF_SIZE);
 
-    console_new_line_buf_write((uint32_t) console_framebuffer );
+    console_new_line_buf_write((uint32_t)(uintptr_t) console_framebuffer);
     console_render_font_buffer();
     console_task_init_done = 1;
 }
@@ -87,10 +87,10 @@ void console_render_font_buffer(void)
         int offset = i * ch_size * ch_size * 4;
         for (int y = 0; y < ch_size; y++) {
             for (int x = 0; x < ch_size; x++) {
-                    if(font16x16[i][(y * (ch_size / 8)) + (x / 8)] & (1 << 7 - (x - ((x / 8) * 8))))
-                        *(volatile uint32_t *)((uint32_t) font_buffer + 4 * (y*ch_size + x) + offset) = FONT_COLOR_1;
+                    if(font16x16[i][(y * (ch_size / 8)) + (x / 8)] & (1 << (7 - (x - ((x / 8) * 8)))))
+                        *(volatile uint32_t *)((uintptr_t) font_buffer + 4 * (y*ch_size + x) + offset) = FONT_COLOR_1;
                     else
-                        *(volatile uint32_t *)((uint32_t) font_buffer + 4 * (y*ch_size + x) + offset) = BG_COLOR_1;
+                        *(volatile uint32_t *)((uintptr_t) font_buffer + 4 * (y*ch_size + x) + offset) = BG_COLOR_1;
             }
         }        
     }
@@ -104,14 +104,14 @@ void console_render_char(uint8_t symbol, int32_t shift_x, int32_t shift_y, void 
 
     for (int y = 0; y < ch_size; y++) {
         for (int x = 0; x < ch_size; x += 2) {
-            *(volatile uint64_t *)((uint32_t) fb + 4 * ((y + offset_y) * w + x + offset_x)) = 
-            *(volatile uint64_t *)((uint32_t) font_buffer + 4 * (y*ch_size + x) + offset);
+            *(volatile uint64_t *)((uintptr_t) fb + 4 * ((y + offset_y) * w + x + offset_x)) = 
+            *(volatile uint64_t *)((uintptr_t) font_buffer + 4 * (y*ch_size + x) + offset);
         }
     }
 }
 
 uint32_t console_fb_addr(void){
-    return (uint32_t)(console_framebuffer + 4 * (shift_y * w + shift_x));
+    return (uint32_t)(uintptr_t)(console_framebuffer + 4 * (shift_y * w + shift_x));
 }
 
 uint32_t max_col_num;
@@ -124,7 +124,7 @@ void console_clean_row(uint32_t shift_x, uint32_t shift_y)
 
     for (int x = 0; x < max_col_num - shift_x; x += 2) {
         for (int y = 0; y < ch_size; y++) {
-            *(volatile uint64_t *)((uint32_t) console_framebuffer + 4 * ((y + offset_y) * w + x + offset_x)) = BG_COLOR_2;
+            *(volatile uint64_t *)((uintptr_t) console_framebuffer + 4 * ((y + offset_y) * w + x + offset_x)) = BG_COLOR_2;
         }
     }
 }
@@ -134,7 +134,7 @@ void console_clean_end_row(void)
     int offset_y = (shift_y + h_margin) * w;
 
     for (int y = offset_y ; y < offset_y + (ch_size * w); y += 2) {
-        *(volatile uint64_t *)((uint32_t) console_framebuffer + 4 * y) = BG_COLOR_2;
+        *(volatile uint64_t *)((uintptr_t) console_framebuffer + 4 * y) = BG_COLOR_2;
     }
 }
 
@@ -164,9 +164,9 @@ uint32_t console_new_line_buf_read(int offset)
     uint32_t * write_addr;
 
     if(console_new_line_buf_fifo.write >= offset)
-        write_addr = ((uint32_t)console_new_line_buf_fifo.buffer + console_new_line_buf_fifo.write * console_new_line_buf_fifo.e_size) - (sizeof(uint32_t) * (offset));
-    else 
-        write_addr = ((uint32_t)console_new_line_buf_fifo.buffer + console_new_line_buf_fifo.e_num  * console_new_line_buf_fifo.e_size) - (sizeof(uint32_t) * (offset - console_new_line_buf_fifo.write));
+        write_addr = (uint32_t *)(((uintptr_t)console_new_line_buf_fifo.buffer + console_new_line_buf_fifo.write * console_new_line_buf_fifo.e_size) - (sizeof(uint32_t) * (offset)));
+    else
+        write_addr = (uint32_t *)(((uintptr_t)console_new_line_buf_fifo.buffer + console_new_line_buf_fifo.e_num  * console_new_line_buf_fifo.e_size) - (sizeof(uint32_t) * (offset - console_new_line_buf_fifo.write)));
     
     return *write_addr;
 }
@@ -212,7 +212,7 @@ void console_render(void)
         }
 
         if( (shift_y / ch_size) >= row_num ) { //end screen
-            g2d_rot_config.src_fb = console_new_line_buf_read(row_num); // jump to second row addres  
+            g2d_rot_config.src_fb = (void *)(uintptr_t)console_new_line_buf_read(row_num); // jump to second row addres  
             if(shift_x == 0) console_clean_row(shift_x, shift_y); //clean previous row
         }
 
@@ -245,11 +245,17 @@ void gui(void)
     int num1,num2;
     char str_out1[20], str_out2[40];
 
+#if defined(CONFIG_PLATFORM_DEVTERM) || defined(CONFIG_PLATFORM_UCONSOLE)
+    int bat = axp_battery_get_soc(TWI0);
+#else
+    int bat = 0;    /* no AXP228 */
+#endif
+
     num1 = tfp_sprintf(str_out1, "AWH Terminal");
 #ifdef CONFIG_USE_AUDIO
-    num2 = tfp_sprintf(str_out2, "Vol:%3d%% Tem:%2dC Bat:%3d%%", audio_volume_get(), ths_get_temp(), axp_battery_get_soc(TWI0));
+    num2 = tfp_sprintf(str_out2, "Vol:%3d%% Tem:%2dC Bat:%3d%%", audio_volume_get(), ths_get_temp(), bat);
 #else
-    num2 = tfp_sprintf(str_out2, "Tem:%2dC Bat:%3d%%", ths_get_temp(), axp_battery_get_soc(TWI0));
+    num2 = tfp_sprintf(str_out2, "Tem:%2dC Bat:%3d%%", ths_get_temp(), bat);
 #endif
 
     for(int j = 0; j < num1; j++)
@@ -366,5 +372,5 @@ void perf(const char * str, void (*func)())
     unsigned long us;
     us = get_time_us();
     func();
-    tfp_printf("%s: %d\n", str, get_time_us() - us);
+    tfp_printf("%s: %d\n", str, (int)(get_time_us() - us));
 }

@@ -1,4 +1,7 @@
 /*
+ * File: de_scaler_table.h
+ */
+/*
  * Allwinner SoCs display driver.
  *
  * Copyright (C) 2016 Allwinner.
@@ -19,8 +22,8 @@
  *	History     :       2014/03/26  vito cheng  v0.1  Initial version
  *
  */
-#ifndef __DE_SCALER_TABLE_H__
-#define __DE_SCALER_TABLE_H__
+#ifndef DE_SCALER_TABLE_H_
+#define DE_SCALER_TABLE_H_
 
 #define GSU_ZOOM0_SIZE	1
 #define GSU_ZOOM1_SIZE	8

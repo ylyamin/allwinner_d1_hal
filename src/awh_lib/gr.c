@@ -1,3 +1,6 @@
+/*
+ * File: gr.c
+ */
 #include "platform.h"
 #include "gr.h"
 #include <string.h>
@@ -15,13 +18,13 @@ uint32_t gr_get_pixel(void *fb, uint32_t w, uint32_t h, int16_t x, int16_t y)
 {
 	if (x < 0 || y < 0 || x >= w || y >= h) return 0;
 
-	return *(volatile uint32_t *)((uint32_t)fb + 4 * (y * w + x));
+	return *(volatile uint32_t *)((uintptr_t)fb + 4 * (y * w + x));
 }
 
 void gr_draw_pixel(void *fb, uint32_t w, uint32_t h, int16_t x, int16_t y, uint32_t c)
 {
 	if (x < 0 || y < 0 || x >= w || y >= h) return;
-	*(volatile uint32_t *)((uint32_t)fb + 4 * (y * w + x)) = c;
+	*(volatile uint32_t *)((uintptr_t)fb + 4 * (y * w + x)) = c;
 }
 
 void gr_draw_circle(void *fb, uint32_t w, uint32_t h, int16_t xx, int16_t yy, int16_t r, uint32_t color)

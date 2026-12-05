@@ -1,5 +1,8 @@
-#ifndef GR_h_
-#define GR_h_
+/*
+ * File: gr.h
+ */
+#ifndef GR_H_
+#define GR_H_
 
 void gr_fill(void *fb, uint32_t w, uint32_t h, uint32_t c);
 uint32_t gr_get_pixel(void *fb, uint32_t w, uint32_t h, int16_t x, int16_t y);

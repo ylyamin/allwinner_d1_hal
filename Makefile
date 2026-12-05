@@ -136,9 +136,9 @@ SIZE = ${CROSS_COMPILE}size
 DEVICE = -march=rv64imafd_zicsr -mabi=lp64d -mcmodel=medany
 
 VARS   = -D VERSION_GIT=\"$(VERSION_GIT)\"
-CFLAGS = $(DEVICE) -fno-stack-protector -fno-common -ffunction-sections -fdata-sections -fstrict-volatile-bitfields -fdiagnostics-color=always -Wno-cpp -Wno-int-conversion $(VARS) 
+CFLAGS = $(DEVICE) -fno-stack-protector -fno-common -ffunction-sections -fdata-sections -fstrict-volatile-bitfields -fdiagnostics-color=always -Wall -Wno-cpp $(VARS) 
 AFLAGS = $(DEVICE) -x assembler-with-cpp $(VARS)																					
-LFLAGS = $(DEVICE) -Wl,--gc-sections,--cref,-Map=$(BUILD_DIR)/$(TARGET_NAME).map,--print-memory-usage -T $(SRC_DIR)/link_app.ld -static $(VARS)
+LFLAGS = $(DEVICE) -Wl,--gc-sections,--cref,-Map=$(BUILD_DIR)/$(TARGET_NAME).map,--print-memory-usage,--no-warn-rwx-segments -T $(SRC_DIR)/link_app.ld -static $(VARS)
 
 # No libc, headers from src/libc/include
 ifeq ($(CONFIG_NO_LIBC),y)
@@ -151,6 +151,9 @@ LIBC_LFLAGS = -nostartfiles
 endif
 LFLAGS += $(LIBC_LFLAGS)
 
+# Third-party code: no warnings
+$(BUILD_DIR)/$(SRC_DIR)/external/%: CFLAGS += -w
+
 #CFLAGS +=  -O0 -ggdb
 #AFLAGS +=  -ggdb
 
@@ -159,7 +162,7 @@ OBJS = $(SRC:%=$(BUILD_DIR)/%.o)
 DEPS = $(OBJS:.o=.d)
 
 # Includes
-INC_FLAGS = $(addprefix -I,$(INC))
+INC_FLAGS = $(addprefix -I,$(INC)) $(addprefix -isystem ,$(SYS_INC))
 INC_FLAGS += -MMD -MP
 
 # Targets
@@ -206,7 +209,7 @@ BOOT_DEPS   = $(BOOT_OBJS:.o=.d)
 BOOT_OPT   ?= -Os
 BOOT_CFLAGS = $(CFLAGS) $(BOOT_OPT) -fno-tree-loop-distribute-patterns -DBOOTLOADER
 BOOT_AFLAGS = $(AFLAGS) -DBOOTLOADER
-BOOT_LFLAGS = $(DEVICE) -Wl,--gc-sections,-Map=$(BUILD_DIR)/$(BOOT_NAME).map,--print-memory-usage \
+BOOT_LFLAGS = $(DEVICE) -Wl,--gc-sections,-Map=$(BUILD_DIR)/$(BOOT_NAME).map,--print-memory-usage,--no-warn-rwx-segments \
               -T $(SRC_DIR)/link_boot.ld -static $(LIBC_LFLAGS)
 
 $(BUILD_DIR)/%.c.boot.o: %.c | $(AUTOCONF_H)

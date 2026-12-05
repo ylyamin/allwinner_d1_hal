@@ -1,3 +1,6 @@
+/*
+ * File: timer.c
+ */
 #include "platform.h"
 
 #include "ccu.h"

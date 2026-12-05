@@ -153,6 +153,14 @@ Should see at the output like this:
 ### Sipeed Lichee RV assembly
 ![Lichee_RV_assembly](documentation/Pics/Lichee_RV_assembly.jpg)
 
+## Code style
+- C only, no libc: standard headers from `src/libc/include`
+- Builds with `-Wall` and no warnings
+- Register maps only in `src/awh_f133`
+- File header `/* File: name.c */`, include guard `NAME_H_`
+- `#include "..."` for project headers, `#include <...>` only for libc headers
+- Tabs for indentation, short comments
+
 # Links
 https://forum.clockworkpi.com/t/r-01-library-for-small-os/15602 <br>
 https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
@@ -161,16 +169,18 @@ https://whycan.com/t_11784.html <br>
 ## TODO
 - Cleanup: compile warnings, unused code, one driver style
 - license GPL-3
-- UART: TX by IRQ / DMA instead of blocking
+- what toolchain 
+- UART: TX by IRQ instead of blocking
 - SD: SMHC internal DMA instead of FIFO
-- Timer: timer IRQ, delete unused `timer.c`
-- G2D: more functions, PNG and alpha channel
+- Timer: timer IRQ, delete unused `timer.c` ?
+- G2D: more functions, PNG ? and alpha channel
 - LCD: double buffered output
 - PWM: LCD backlight
 - USB: EHCI/OHCI auto switch
 - Watchdog: `reboot` command
 - thermal efuse
-- Library `*.a` and external applications
+- tcon one file
+- Library `*.a` and external applications ?
 - FreeRTOS
 
 

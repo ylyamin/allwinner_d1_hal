@@ -1,5 +1,8 @@
-#ifndef _UART_h_
-#define _UART_h_
+/*
+ * File: uart.h
+ */
+#ifndef UART_H_
+#define UART_H_
 #include "platform.h"
 #include <stdint.h>
 #include <stddef.h>

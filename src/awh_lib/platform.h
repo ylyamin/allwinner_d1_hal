@@ -1,10 +1,13 @@
+/*
+ * File: platform.h
+ */
 #ifndef PLATFORM_H_
 #define PLATFORM_H_
 
 #include <stdint.h>
 #include <stddef.h>
-#include <allwnr_f133.h>
-#include <config.h>
+#include "allwnr_f133.h"
+#include "config.h"
 
 #ifndef VERSION_GIT
 #define VERSION_GIT "NA"

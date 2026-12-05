@@ -1,5 +1,8 @@
-#ifndef DISPLAY_H_
-#define DISPLAY_H_
+/*
+ * File: mipi_dsi.h
+ */
+#ifndef MIPI_DSI_H_
+#define MIPI_DSI_H_
 #include <stdint.h>
 #include "tcon_lcd.h"
 

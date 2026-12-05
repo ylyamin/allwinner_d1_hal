@@ -1,8 +1,11 @@
-#include <LVDS_TXW686017B0_NV3051F.h>
-#include <gpio.h>
-#include <ccu.h>
-#include <log.h>
-#include <axp228.h>
+/*
+ * File: LVDS_TXW686017B0_NV3051F.c
+ */
+#include "LVDS_TXW686017B0_NV3051F.h"
+#include "gpio.h"
+#include "ccu.h"
+#include "log.h"
+#include "axp228.h"
 /*
 LVDS panel TXW686017B0 with IC NV3051F.
 Shenzhen Tian xian wei Technology.
@@ -76,12 +79,12 @@ Delay(20);  //延迟20ms
 
 
 timing_t timing = {
-    .lcd_type = LVDS,
+	.lcd_type = LVDS,
 	.pixclk = 54000000, 	//54.23Mhz
 	.lcd_w = 600,      		//width 
 	.lcd_h = 1280,       	//hight
-    .lcd_scale_w = 480,
-    .lcd_scale_h = 1280,
+	.lcd_scale_w = 480,
+	.lcd_scale_h = 1280,
 
 	.hbp = 44,          //horizontal back porch
 	.ht = 600+44+46+2,  //horizontal Total Size
@@ -95,16 +98,16 @@ timing_t timing = {
 //dotclk = fframe × (X + HBP + HFP + HSPW) × (Y + VBP + VFP + VSPW) 54,225,120
 
 struct gpio_t lcd_gpio[] = {
- 	{
+	{
 		.gpio = GPIOD,
 		.pin = BV(19),  //RST
 		.mode = GPIO_MODE_OUTPUT,
-        .pupd = GPIO_PUPD_UP,
+		.pupd = GPIO_PUPD_UP,
 		.drv =  GPIO_DRV_3,
-        .state = GPIO_RESET,
+		.state = GPIO_RESET,
 	}, 
 
-    {
+	{
 		.gpio = GPIOD,
 		.pin =  BV(20), //BL 22
 		.pupd = GPIO_PUPD_UP,
@@ -119,33 +122,33 @@ struct gpio_t lcd_gpio[] = {
 		.drv =  GPIO_DRV_3, 
 		.state = GPIO_RESET,
 	},
-    
+	
 /*     {
 		.gpio = GPIOD,
 		.pin = BV(10),  //CS
 		.mode = GPIO_MODE_FNC4,
-        .pupd = GPIO_PUPD_UP,
+		.pupd = GPIO_PUPD_UP,
 		.drv = GPIO_DRV_3,
 	},
-    {
+	{
 		.gpio = GPIOD,
 		.pin = BV(11),  //SCL
 		.mode = GPIO_MODE_FNC4,
-        .pupd = GPIO_PUPD_UP,
+		.pupd = GPIO_PUPD_UP,
 		.drv = GPIO_DRV_3,
 	},
-    {
+	{
 		.gpio = GPIOD,
 		.pin = BV(12),  //SDA
 		.mode = GPIO_MODE_FNC4,
-        .pupd = GPIO_PUPD_UP,
+		.pupd = GPIO_PUPD_UP,
 		.drv = GPIO_DRV_3,
 	},
-    {
+	{
 		.gpio = GPIOD,
 		.pin = BV(13),  //SDO
 		.mode = GPIO_MODE_FNC4,
-        .pupd = GPIO_PUPD_UP,
+		.pupd = GPIO_PUPD_UP,
 		.drv = GPIO_DRV_3,
 	},  */
 };
@@ -164,7 +167,7 @@ timing_t LCD_get_param(void)
 
 void LCD_gpio_init(void)
 {
-    gpio_init(lcd_gpio, ARRAY_SIZE(lcd_gpio));
+	gpio_init(lcd_gpio, ARRAY_SIZE(lcd_gpio));
 }
 
 void LCD_bl_open(void)
@@ -179,18 +182,18 @@ void LCD_bl_close(void)
 
 void LCD_panel_init(void)
 {
-    LOG_D("LCD_panel_init 3051\n");
+	LOG_D("LCD_panel_init 3051\n");
 
 	panel_reset_1;
 	delay_ms(5);  
 	axp_LCD_control(TWI0,1);
 	delay_ms(10);  //10
-    panel_reset_0;
+	panel_reset_0;
 	delay_us(220); //220
-    panel_reset_1;
+	panel_reset_1;
 	delay_ms(120); //120 
 
-    LOG_D("LCD_panel_init finish\n");
+	LOG_D("LCD_panel_init finish\n");
 }
 
 

@@ -1,3 +1,6 @@
+/*
+ * File: tcon_lcd_lvds.c
+ */
 #include "platform.h"
 #include "ccu.h"
 #include "gpio.h"
@@ -13,7 +16,6 @@ void tcon_find_clock(uint32_t tgt_freq)
 	uint32_t osc = ccu_clk_hosc_get();
 	uint32_t best_n = 12;
 	uint32_t best_m = 1;
-	uint32_t best_d = 6;
 	uint32_t best_err = 0xffffffff;
 
 //	uint32_t d = 1;
@@ -86,28 +88,25 @@ static void tcon_int_handler(void *arg)
 	}
 }
 
-#define DSI0_BASE   0x05450000
-#define DSI0        ((DSICOMBO_t *) (DSI0_BASE+0x1000))
-
 static void enable_combphy_lvds(void) //24bit ?
 {
-	DSI0->combo_phy_reg1 = 0x43;
-	DSI0->combo_phy_reg0 = 0x1;
+	DSI_DPHY->COMBO_PHY_REG1 = 0x43;
+	DSI_DPHY->COMBO_PHY_REG0 = 0x1;
 	delay_us(5);
-	DSI0->combo_phy_reg0 = 0x5;
+	DSI_DPHY->COMBO_PHY_REG0 = 0x5;
 	delay_us(5);
-	DSI0->combo_phy_reg0 = 0x7; 
+	DSI_DPHY->COMBO_PHY_REG0 = 0x7; 
 	delay_us(5);
-	DSI0->combo_phy_reg0 = 0xf;
+	DSI_DPHY->COMBO_PHY_REG0 = 0xf;
 
 //////
- 	delay_us(5);
-	DSI0->dphy_ana4 = 0x84000000;
-	DSI0->dphy_ana3 = 0x01040000;
-	DSI0->dphy_ana2 &= (0 << 1);
-	DSI0->dphy_ana1 = 0;
+	delay_us(5);
+	DSI_DPHY->DPHY_ANA4 = 0x84000000;
+	DSI_DPHY->DPHY_ANA3 = 0x01040000;
+	DSI_DPHY->DPHY_ANA2 &= (0 << 1);
+	DSI_DPHY->DPHY_ANA1 = 0;
  
- 	TCON_LCD0->LCD_LVDS_ANA_REG [0] =
+	TCON_LCD0->LCD_LVDS_ANA_REG [0] =
 		(0x0F << 20) |	// When LVDS signal is 18-bit, LVDS_HPREN_DRV=0x7; when LVDS signal is 24-bit, LVDS_HPREN_DRV=0xF;
 		(0x01 << 24) |	// LVDS_HPREN_DRVC
 		(0x04 << 17) |	// Configure LVDS0_REG_C (differential mode voltage) to 4; 100: 336 mV
@@ -129,11 +128,11 @@ static void enable_combphy_lvds(void) //24bit ?
 
 static void disable_combphy_lvds(void)
 {
-	DSI0->combo_phy_reg1 = 0;
-	DSI0->combo_phy_reg0 = 0;
-	DSI0->dphy_ana4 = 0;
-	DSI0->dphy_ana3 = 0;
-	DSI0->dphy_ana1 = 0;
+	DSI_DPHY->COMBO_PHY_REG1 = 0;
+	DSI_DPHY->COMBO_PHY_REG0 = 0;
+	DSI_DPHY->DPHY_ANA4 = 0;
+	DSI_DPHY->DPHY_ANA3 = 0;
+	DSI_DPHY->DPHY_ANA1 = 0;
 }
 
 
@@ -181,7 +180,7 @@ void tcon_lcd_init(timing_t timing)
 	uint32_t tcon_div = 7;
 	tcon_find_clock(timing.pixclk * tcon_div);
 
-  	// lvds dclk / 7
+	// lvds dclk / 7
 	TCON_LCD0->LCD_DCLK_REG = tcon_div;
 	//TCON_LCD0->LCD_DCLK_REG |= (0x0f << 28);
 
@@ -201,7 +200,7 @@ void tcon_lcd_init(timing_t timing)
 
 	// init timing
 	TCON_LCD0->LCD_BASIC0_REG = ((timing.lcd_w  - 1) << 16) | (timing.lcd_h - 1);
- 	TCON_LCD0->LCD_BASIC1_REG = ((timing.ht - 1) << 16) | (timing.hbp - 1);
+	TCON_LCD0->LCD_BASIC1_REG = ((timing.ht - 1) << 16) | (timing.hbp - 1);
 	TCON_LCD0->LCD_BASIC2_REG = ((timing.vt * 2) << 16) | (timing.vbp - 1);
 	TCON_LCD0->LCD_BASIC3_REG = ((timing.hspw)   << 16) | (timing.vspw); 
 

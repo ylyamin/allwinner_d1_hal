@@ -1,3 +1,6 @@
+/*
+ * File: tcon_lcd_dsi.c
+ */
 #include "platform.h"
 #include "ccu.h"
 #include "gpio.h"

@@ -31,8 +31,10 @@ void main(void)
 
     usb_task_init();
     
-    int i;
-    
+#ifdef CONFIG_USE_DOOM
+    int i = 0;
+#endif
+
     while(1)
     {
         usb_task_exec(); // runs with dcache off, see usb_task.c

@@ -1,3 +1,6 @@
+/*
+ * File: tcon_lcd_rgb.c
+ */
 #include "platform.h"
 #include "ccu.h"
 #include "gpio.h"
@@ -124,7 +127,7 @@ if (timing.lcd_type == RGB)
 
 	// init timing
 	TCON_LCD0->LCD_BASIC0_REG = ((timing.lcd_w  - 1) << 16) | (timing.lcd_h - 1);
- 	TCON_LCD0->LCD_BASIC1_REG = ((timing.ht - 1) << 16) | (timing.hbp - 1);
+	TCON_LCD0->LCD_BASIC1_REG = ((timing.ht - 1) << 16) | (timing.hbp - 1);
 	TCON_LCD0->LCD_BASIC2_REG = ((timing.vt * 2) << 16) | (timing.vbp - 1);
 	TCON_LCD0->LCD_BASIC3_REG = ((timing.hspw)   << 16) | (timing.vspw); 
 

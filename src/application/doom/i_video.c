@@ -1,4 +1,3 @@
-// Emacs style mode select   -*- C++ -*- 
 //-----------------------------------------------------------------------------
 //
 // $Id:$
@@ -48,14 +47,6 @@ unsigned char screen_palette[256 * 3];
 doom_boolean mousemoved = false;
 doom_boolean shmFinished;
 
-
-// Blocky mode,
-// replace each 320x200 pixel with multiply*multiply pixels.
-// According to Dave Taylor, it still is a bonehead thing
-// to use ....
-static int multiply = 1;
-static int lastmousex = 0;
-static int lastmousey = 0;
 
 uint64_t pal[256];
 uint32_t *doom_framebuffer;

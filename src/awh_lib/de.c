@@ -1,3 +1,6 @@
+/*
+ * File: de.c
+ */
 #include "platform.h"
 #include "ccu.h"
 #include "uart.h"
@@ -63,11 +66,11 @@ void de_init(void)
 	ccu_de_enable();
 
 	// enable core0
-	DE_TOP->SCLK_GATE |= BV(0);
-	DE_TOP->HCLK_GATE |= BV(0);
-	DE_TOP->AHB_RESET |= BV(0);
+	DE_TOP->GATE_CFG |= BV(0);
+	DE_TOP->BUS_CFG |= BV(0);
+	DE_TOP->RST_CFG |= BV(0);
 	// route core0 to tcon0
-	DE_TOP->DE2TCON_MUX = 0;
+	DE_TOP->SEL_CFG = 0;
 
 	// enable mixer
 	DE_MUX_GLB->CTL = BV(0); //enable
@@ -119,7 +122,7 @@ void de_init(void)
 	DE_MUX_BLD->PIPE[0].CH_ISIZE = ((blender.pipe[0].pipe_h-1) << 16) | (blender.pipe[0].pipe_w-1);
 	DE_MUX_BLD->PIPE[0].CH_OFFSET = ((blender.lcd_offset_h + blender.pipe[0].pipe_offset_h) << 16) | (blender.lcd_offset_w + blender.pipe[0].pipe_offset_w);
 	
- 	//DE_MUX_BLD->PIPE[1].FILL_COLOR = 0xFFFF0000;
+	//DE_MUX_BLD->PIPE[1].FILL_COLOR = 0xFFFF0000;
 	DE_MUX_BLD->PIPE[1].CH_ISIZE = ((blender.pipe[1].pipe_h-1) << 16) | (blender.pipe[1].pipe_w-1);
 	DE_MUX_BLD->PIPE[1].CH_OFFSET = ((blender.lcd_offset_h + blender.pipe[1].pipe_offset_h) << 16) | (blender.lcd_offset_w + blender.pipe[1].pipe_offset_w);
 	
@@ -128,7 +131,7 @@ void de_init(void)
 
 void de_pipe(uint8_t pipe_0_enable, uint8_t pipe_1_enable)
 {
-	DE_MUX_GLB->CTL = ~BV(0); //disable
+	DE_MUX_GLB->CTL = (uint32_t)~BV(0); //disable
 	DE_MUX_BLD->FILLCOLOR_CTL = (pipe_1_enable << 9) | // 0x0303 enable pipe 0,1 and pipe 0,1 fill color
 								(pipe_0_enable << 8) | 
 								(pipe_1_enable << 1) | 
@@ -159,28 +162,26 @@ void de_layer_set(void *fb0, void *fb1, void *fb2)
 	layers.layer[0].fb_dbl = fb1 != 0; */
 
 	LOG_D("de: set layer, fmt = %d", layers.layer[0].fmt);
-	uint32_t w = layers.layer[0].w;
-	uint32_t h = layers.layer[0].h;
 	uint32_t p = fmt_to_pitch(layers.layer[0].fmt);
 
 	DE_MUX_OVL_V->LAYER[0].ATTCTL = BV(0) | (layers.layer[0].fmt << 8) | BV(15);
 	DE_MUX_OVL_V->LAYER[0].MBSIZE = ((layers.layer[0].h-1) << 16) | (layers.layer[0].w-1); //layers heigh width
 	DE_MUX_OVL_V->LAYER[0].COOR = ((layers.layer[0].offset_h) << 16) | (layers.layer[0].offset_w); //coor layer on overlay window
 	DE_MUX_OVL_V->LAYER[0].PITCH0 = p * layers.layer[0].w; //layer memmory
-	DE_MUX_OVL_V->LAYER[0].TOP_LADD0 = (uint32_t)layers.layer[0].fb[0];
+	DE_MUX_OVL_V->LAYER[0].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[0].fb[0];
 	DE_MUX_OVL_V->SIZE = ((layers.layer[0].h-1) << 16) | (layers.layer[0].w-1); //overlay heigh width
 
 	DE_MUX_OVL_V->LAYER[1].ATTCTL = BV(0) | (layers.layer[2].fmt << 8) | BV(15);
 	DE_MUX_OVL_V->LAYER[1].MBSIZE = ((layers.layer[2].h-1) << 16) | (layers.layer[2].w-1); //layers heigh width
 	DE_MUX_OVL_V->LAYER[1].COOR = ((layers.layer[2].offset_h) << 16) | (layers.layer[2].offset_w); //coor layer on overlay window
 	DE_MUX_OVL_V->LAYER[1].PITCH0 = p * layers.layer[2].w; //layer memmory
-	DE_MUX_OVL_V->LAYER[1].TOP_LADD0 = (uint32_t)layers.layer[2].fb[0];
+	DE_MUX_OVL_V->LAYER[1].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[2].fb[0];
 
- 	DE_MUX_OVL_UI1->LAYER[0].ATTCTL = BV(0) | (layers.layer[1].fmt << 8) | BV(1) | (layers.layer[1].alpha << 24); 
+	DE_MUX_OVL_UI1->LAYER[0].ATTCTL = BV(0) | (layers.layer[1].fmt << 8) | BV(1) | (layers.layer[1].alpha << 24); 
 	DE_MUX_OVL_UI1->LAYER[0].MBSIZE = ((layers.layer[1].h-1) << 16) | (layers.layer[1].w-1); //layers heigh width
 	DE_MUX_OVL_UI1->LAYER[0].COOR = ((layers.layer[1].offset_h) << 16) | (layers.layer[1].offset_w); //coor layer on overlay window
 	DE_MUX_OVL_UI1->LAYER[0].PITCH = p * layers.layer[1].w; //layer memmory
-	DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)layers.layer[1].fb[0];
+	DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)(uintptr_t)layers.layer[1].fb[0];
 	DE_MUX_OVL_UI1->SIZE = ((layers.layer[1].h-1) << 16) | (layers.layer[1].w-1); //overlay heigh width 
 
 	uint32_t src_w = layers.layer[1].w;
@@ -295,7 +296,7 @@ void de_int_vblank(void)
 		if (layers.layer[i].swap_pending) {
 			uint8_t idx = layers.layer[i].fb_idx;
 
-			DE_MUX_OVL_UI1->LAYER[i].TOP_LADD = (uint32_t)layers.layer[0].fb[idx];
+			DE_MUX_OVL_UI1->LAYER[i].TOP_LADD = (uint32_t)(uintptr_t)layers.layer[0].fb[idx];
 
 			idx = !idx;
 

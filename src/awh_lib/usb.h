@@ -1,7 +1,10 @@
+/*
+ * File: usb.h
+ */
 #ifndef USB_H_
 #define USB_H_
-#include <platform.h>
-#include <tusb.h>
+#include "platform.h"
+#include "tusb.h"
 
 void usb_hw_init(void);
 bool hcd_init(uint8_t rhport);

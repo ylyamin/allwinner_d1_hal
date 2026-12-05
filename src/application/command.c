@@ -47,7 +47,7 @@ void cmd_help(void)
 
 void run_command(const char *str)
 {
-    for(int i = 0; i < ARRAY_SIZE(str); i++)
+    for(int i = 0; str[i]; i++)
         keyboard_write(str[i]);
     keyboard_write('\r');
 }
@@ -111,7 +111,7 @@ void console_command_handler(void)
         
         if (symbol == '\r') //Enter 
         {   
-            console_find_command(command_string, command_string_num);
+            console_find_command((const char *)command_string, command_string_num);
             small_printf("\n");
             small_printf(WELCOME);
 

@@ -1,3 +1,6 @@
+/*
+ * File: de.h
+ */
 #ifndef DE_H_
 #define DE_H_
 #include "de_priv.h"

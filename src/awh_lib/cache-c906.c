@@ -1,4 +1,7 @@
 /*
+ * File: cache-c906.c
+ */
+/*
  * cache-c906.c
  * dcache_enable() based on xboot cache-c906.c,
  * Copyright(c) 2007-2023 Jianjun Jiang <8192542@qq.com>, MIT license
@@ -9,9 +12,9 @@
  *   th.dcache.ciall    0x0030000b
  *   th.sync.s          0x0190000b
  */
-#include <cache.h>
-#include <platform.h>
-#include <log.h>
+#include "cache.h"
+#include "platform.h"
+#include "log.h"
 
 #define L1_CACHE_BYTES  64
 #define L1_DCACHE_SIZE  (32 * 1024)

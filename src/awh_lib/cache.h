@@ -1,7 +1,10 @@
-#ifndef __RISCV64_CACHE_H__
-#define __RISCV64_CACHE_H__
+/*
+ * File: cache.h
+ */
+#ifndef CACHE_H_
+#define CACHE_H_
 
-#include <config.h>
+#include "config.h"
 
 #ifdef CONFIG_USE_DCACHE
 
@@ -21,4 +24,4 @@ static inline void dcache_flush(void *addr, unsigned long size) { (void)addr; (v
 
 #endif
 
-#endif /* __RISCV64_CACHE_H__ */
+#endif /* CACHE_H_ */

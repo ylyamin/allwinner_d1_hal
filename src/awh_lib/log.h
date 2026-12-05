@@ -2,11 +2,11 @@
  * File: log.h
  * Author: ylyamin
  */
-#ifndef LOG_H
-#define LOG_H
+#ifndef LOG_H_
+#define LOG_H_
 
-#include <config.h>
-#include <tinyprintf.h>
+#include "config.h"
+#include "tinyprintf.h"
 
 int small_printf(const char *fmt, ...);
 
@@ -35,9 +35,9 @@ int small_printf(const char *fmt, ...);
 
 #define LOG_LAYOUT      "%s%s%s:%s"
 #define LOG_COLOR(log_lv, log_color, log_format, ...)   \
-    small_printf(LOG_LAYOUT log_format "%s""\n",      \
-           log_color, log_lv, LOG_COLOR_OFF,            \
-           log_color, ##__VA_ARGS__, LOG_COLOR_OFF)
+	small_printf(LOG_LAYOUT log_format "%s""\n",      \
+		   log_color, log_lv, LOG_COLOR_OFF,            \
+		   log_color, ##__VA_ARGS__, LOG_COLOR_OFF)
 
 #if (LOG_LEVEL >= LOG_DBG)
 #define LOG_D(...) do { LOG_COLOR(LOG_DEBUG_PREFIX, LOG_COLOR_PURPLE, ##__VA_ARGS__); } while(0)
@@ -63,4 +63,4 @@ int small_printf(const char *fmt, ...);
 #define LOG_E(...) do {} while (0)
 #endif
 
-#endif /*LOG_H*/
+#endif /*LOG_H_*/

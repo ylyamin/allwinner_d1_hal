@@ -1,3 +1,6 @@
+/*
+ * File: led.c
+ */
 #include "platform.h"
 
 #include "gpio.h"

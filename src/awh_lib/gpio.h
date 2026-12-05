@@ -1,10 +1,13 @@
+/*
+ * File: gpio.h
+ */
 // TODO external interrupt
 
-#ifndef _GPIO_h_
-#define _GPIO_h_
+#ifndef GPIO_H_
+#define GPIO_H_
 
 #include <stdint.h>
-#include <platform.h>
+#include "platform.h"
 
 enum gpio_state_t {
 	GPIO_RESET,

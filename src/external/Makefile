@@ -78,8 +78,8 @@ SRC +=	$(SRC_DIR)/external/tinyprintf/tinyprintf.c
 SRC +=	$(SRC_DIR)/external/tlsf_port.c
 
 INC +=	$(SRC_DIR)/external/font
-INC +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src
-INC +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src/class/hid/
+SYS_INC +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src
+SYS_INC +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src/class/hid/
 INC +=	$(SRC_DIR)/external/puredoom/src/DOOM/
 INC +=	$(SRC_DIR)/external/tinyprintf
 INC +=	$(SRC_DIR)/external/tlsf

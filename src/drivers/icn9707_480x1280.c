@@ -1,11 +1,14 @@
+/*
+ * File: icn9707_480x1280.c
+ */
 #include "icn9707_480x1280.h"
-#include <gpio.h>
-#include <ccu.h>
-#include <log.h>
-#include <axp228.h>
-#include <tcon_lcd.h>
-#include <mipi_dsi.h>
-#include <sys/types.h>
+#include "gpio.h"
+#include "ccu.h"
+#include "log.h"
+#include "axp228.h"
+#include "tcon_lcd.h"
+#include "mipi_dsi.h"
+#include "sys/types.h"
 
 extern ssize_t mipi_dsi_dcs_write(const uint8_t *data, size_t len);
 
@@ -15,8 +18,8 @@ timing_t timing = {
 	.pixclk = 54465000, //Hz
 	.lcd_w = 480,
 	.lcd_h = 1280,
-    .lcd_scale_w = 470,
-    .lcd_scale_h = 1280,
+	.lcd_scale_w = 470,
+	.lcd_scale_h = 1280,
 
 	.hbp = 150, //hsync back porch(pixel) + hsync plus width(pixel)
 	.ht = 694,  //hsync total cycle(pixel)
@@ -36,9 +39,9 @@ struct gpio_t lcd_gpio[] = {
 		.gpio = GPIOD,
 		.pin =  BV(19),  //RST, active low: keep the panel in reset until LCD_panel_init
 		.mode = GPIO_MODE_OUTPUT,
-        .pupd = GPIO_PUPD_DOWN,
+		.pupd = GPIO_PUPD_DOWN,
 		.drv =  GPIO_DRV_3,
-        .state = GPIO_RESET,
+		.state = GPIO_RESET,
 	},
 	{
 		.gpio = GPIOD,
@@ -121,12 +124,12 @@ timing_t LCD_get_param(void)
 
 void LCD_gpio_init(void)
 {
-    gpio_init(lcd_gpio, ARRAY_SIZE(lcd_gpio));
+	gpio_init(lcd_gpio, ARRAY_SIZE(lcd_gpio));
 }
 
 void LCD_gpio_set(void)
 {
-    gpio_set(&lcd_gpio[2], GPIO_SET);
+	gpio_set(&lcd_gpio[2], GPIO_SET);
 }
 
 
@@ -147,27 +150,27 @@ void LCD_bl_close(void)
  */
 void LCD_panel_init(void)
 {
-    LOG_D("LCD_panel_init icn9707");
+	LOG_D("LCD_panel_init icn9707");
 
-    /*DSI host and D-PHY on, lanes in LP-11 before the reset is released*/
-    dsi_init();
+	/*DSI host and D-PHY on, lanes in LP-11 before the reset is released*/
+	dsi_init();
 
-    /*power on*/
-    axp_LCD_control(TWI0,1);
-    delay_ms(10);
+	/*power on*/
+	axp_LCD_control(TWI0,1);
+	delay_ms(10);
 
-    /*T2 reset*/
-    panel_rst_0;
-    delay_ms(50);
+	/*T2 reset*/
+	panel_rst_0;
+	delay_ms(50);
 
-    /*T3 release reset*/
-    panel_rst_1;
-    delay_ms(200);
+	/*T3 release reset*/
+	panel_rst_1;
+	delay_ms(200);
 
-    /*init sequence, sleep out, display on*/
-    panel_init();
+	/*init sequence, sleep out, display on*/
+	panel_init();
 
-    /*HS clock, video stream*/
-    dsi_start();
-    LOG_D("LCD_panel_init finish");
+	/*HS clock, video stream*/
+	dsi_start();
+	LOG_D("LCD_panel_init finish");
 }

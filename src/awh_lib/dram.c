@@ -518,11 +518,11 @@ static void mctl_com_init(dram_para_t *para)
 static void mctl_phy_ac_remapping(dram_para_t *para)
 {
 	static const uint8_t cfg1[22] = {  1,  9,  3,  7,  8, 18,  4, 13,  5,  6, 10,
-	                                   2, 14, 12,  0,  0, 21, 17, 20, 19, 11, 22 };
+									   2, 14, 12,  0,  0, 21, 17, 20, 19, 11, 22 };
 	static const uint8_t cfg6[22] = {  3, 10,  7, 13,  9, 11,  1,  2,  4,  6,  8,
-	                                   5, 12,  0,  0,  0, 20,  1,  0, 21, 22, 17 };
+									   5, 12,  0,  0,  0, 20,  1,  0, 21, 22, 17 };
 	static const uint8_t cfg7[22] = {  3,  2,  4,  7,  9,  1, 17, 12, 18, 14, 13,
-	                                   8, 15,  6, 10,  5, 19, 22, 16, 21, 20, 11 };
+									   8, 15,  6, 10,  5, 19, 22, 16, 21, 20, 11 };
 	const uint8_t *c;
 
 	if (para->dram_type == 2)
@@ -1034,8 +1034,8 @@ static uint32_t init_dram(dram_para_t *para)
 	}
 
 	LOG_D("dram: clk %u MHz, type %u (2 DDR2, 3 DDR3), ODT %s, MR1 0x%x",
-	      para->dram_clk, para->dram_type,
-	      (para->dram_odt_en & 0x1) ? "on" : "off", para->dram_mr1);
+		  para->dram_clk, para->dram_type,
+		  (para->dram_odt_en & 0x1) ? "on" : "off", para->dram_mr1);
 
 	/* final init */
 	if (mctl_core_init(para) == 0) {

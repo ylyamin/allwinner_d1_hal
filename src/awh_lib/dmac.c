@@ -61,7 +61,7 @@ void dmac_irq(int ch, uint32_t flags, dmac_handler_t fn, void *arg)
 void dmac_desc_memcpy(struct dmac_desc *d, void *dst, const void *src, uint32_t len)
 {
 	d->cfg  = DMAC_CFG_SRC(DMAC_DRQ_DRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_32) |
-	          DMAC_CFG_DST(DMAC_DRQ_DRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_32);
+			  DMAC_CFG_DST(DMAC_DRQ_DRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_32);
 	d->src  = (uint32_t)(uintptr_t)src;
 	d->dst  = (uint32_t)(uintptr_t)dst;
 	d->len  = len;
