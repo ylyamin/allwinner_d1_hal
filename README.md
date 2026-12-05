@@ -161,6 +161,14 @@ Should see at the output like this:
 - `#include "..."` for project headers, `#include <...>` only for libc headers
 - Tabs for indentation, short comments
 
+## License
+[GPL-3.0-or-later](LICENSE). Third-party code keeps its own license:
+- `src/external/hftrx_tinyusb_fork` - MIT
+- `src/external/tinyprintf`, `src/external/tlsf` - BSD
+- `src/external/puredoom` - GPL-2.0
+- `src/awh_lib/dram.c`, `src/awh_f133/mem*_sunxi.c` - GPL-2.0+
+- `src/awh_f133/riscv_csr.h` - Unlicense
+
 # Links
 https://forum.clockworkpi.com/t/r-01-library-for-small-os/15602 <br>
 https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
@@ -169,7 +177,7 @@ https://whycan.com/t_11784.html <br>
 ## TODO
 - Cleanup: compile warnings, unused code, one driver style
 - license GPL-3
-- what toolchain 
+- what toolchain better
 - UART: TX by IRQ instead of blocking
 - SD: SMHC internal DMA instead of FIFO
 - Timer: timer IRQ, delete unused `timer.c` ?
