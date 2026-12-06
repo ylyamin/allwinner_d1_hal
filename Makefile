@@ -275,6 +275,7 @@ submodules:
 # SD card: bootloader at 128 KB, application at sector 32800
 $(SD_IMAGE): all boot
 	@echo SD $(SD_IMAGE)
+	$(CMD_PREFIX)mkdir -p $(dir $(SD_IMAGE))
 	$(CMD_PREFIX)dd if=$(BOOT_EGON) of=$(SD_IMAGE) bs=8192 seek=16
 	$(CMD_PREFIX)dd if=$(BUILD_DIR)/$(TARGET_NAME).bin of=$(SD_IMAGE) bs=512 seek=32800
 
