@@ -1,7 +1,6 @@
-#
+# SPDX-License-Identifier: GPL-3.0-or-later
 # File: Makefile
 # Author: ylyamin
-#
 
 # Variables
 VERSION_GIT=$(shell if [ -d .git ]; then git describe --tags 2> /dev/null; fi)
@@ -130,11 +129,7 @@ GDB = ${CROSS_COMPILE}gdb
 OBJCOPY = ${CROSS_COMPILE}objcopy
 OBDUMP = ${CROSS_COMPILE}objdump
 SIZE = ${CROSS_COMPILE}size
-
-#DEVICE = -march=rv64gcv0p7_xtheadc -mabi=lp64d -mtune=c906 -mcmodel=medlow  
-#DEVICE = -march=rv64imafdc -mabi=lp64 -mcmodel=medany
 DEVICE = -march=rv64imafd_zicsr -mabi=lp64d -mcmodel=medany
-
 VARS   = -D VERSION_GIT=\"$(VERSION_GIT)\"
 CFLAGS = $(DEVICE) -fno-stack-protector -fno-common -ffunction-sections -fdata-sections -fstrict-volatile-bitfields -fdiagnostics-color=always -Wall -Wno-cpp $(VARS) 
 AFLAGS = $(DEVICE) -x assembler-with-cpp $(VARS)																					
@@ -202,7 +197,7 @@ $(BUILD_DIR)/$(TARGET_NAME).bin: $(OBJS) $(SRC_DIR)/link_app.ld
 all: $(BUILD_DIR)/$(TARGET_NAME).bin
 
 # Bootloader
-BOOT_NAME      = bootloader
+BOOT_NAME      = allwinner_d1_bootloader
 BOOT_EGON      = $(BUILD_DIR)/$(BOOT_NAME)_egon.bin
 MKSUNXIBOOT    = $(BUILD_DIR)/mksunxiboot
 HOSTCC        ?= gcc
@@ -242,10 +237,6 @@ $(BOOT_EGON): $(BUILD_DIR)/$(BOOT_NAME).bin $(MKSUNXIBOOT)
 	$(CMD_PREFIX)$(MKSUNXIBOOT) $< $@
 
 boot: $(BOOT_EGON)
-
-boot-clean:
-	@echo REMOVE bootloader objects
-	$(CMD_PREFIX)rm -f $(BOOT_OBJS) $(BOOT_DEPS) $(BUILD_DIR)/$(BOOT_NAME).* $(BOOT_EGON)
 
 dis: $(BUILD_DIR)/$(TARGET_NAME).bin
 	@echo DISASSEMBLY $(BUILD_DIR)/$(TARGET_NAME).asm
@@ -292,4 +283,4 @@ sd-clean:
 -include $(DEPS)
 -include $(BOOT_DEPS)
 
-.PHONY: all clean boot boot-clean
+.PHONY: all clean boot
