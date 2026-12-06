@@ -118,6 +118,9 @@ src/
 - Library `*.a` and external applications
 - FreeRTOS, FAT32, Wi-Fi
 
+## Documentation
+Datasheets, manuals and pinouts: [documentation/documentation.md](documentation/documentation.md)
+
 ## Articles
 - [ClockworkPi forum: R-01 library for small OS](https://forum.clockworkpi.com/t/r-01-library-for-small-os/15602)
 - [Allwinner forum (bbs.aw-ol.com)](https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os)
