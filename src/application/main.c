@@ -9,6 +9,7 @@
 #include <command.h>
 #include <doom_task.h>
 #include <tlsf.h>
+#include <g2d.h>
 
 extern unsigned char __HeapBase; 
 extern unsigned char __HeapLimit; 
@@ -19,6 +20,8 @@ void main(void)
     size_t s = (size_t)(&__HeapLimit - &__HeapBase);
 	LOG_W("heap: creating mem pool @ %08x size %d\n", &__HeapBase, s);
 	mem_pool = tlsf_create_with_pool((void *)&__HeapBase, s);
+
+    g2d_init();     /* console and gui clear their buffers by G2D */
 
     console_task_init();
     

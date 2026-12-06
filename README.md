@@ -71,6 +71,7 @@ make                # build application
 make boot           # build bootloader
 make flash          # load application over USB (xfel)
 make sd             # build SD card image in image/
+make platforms      # SD card images for DevTerm, uConsole, Sipeed
 make sd-burn        # write SD card image
 make clean          # remove build output
 ```
@@ -110,7 +111,7 @@ Datasheets, manuals: [documentation/documentation.md](documentation/documentatio
 
 ## TODO
 - G2D: more functions ?
-- Alpha channel in DE or G2D ?
+- Alpha channel by DE or G2D ?
 - PNG for pictures or alternatives ?
 
 - SD: SMHC internal DMA instead of FIFO

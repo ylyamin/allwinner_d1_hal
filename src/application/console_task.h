@@ -2,6 +2,9 @@
 #define CONSOLE_TASK_H_
 #include <fifo.h>
 
+extern int console_changed;     /* set when picture changed, cleared by display task */
+extern int gui_changed;
+
 void console_task_init(void);
 int console_task_init_finish(void);
 void console_task_inputs_init(void);

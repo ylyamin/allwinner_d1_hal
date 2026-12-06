@@ -2,7 +2,10 @@
 /*
  * File: g2d.c
  * Author: ylyamin
- * G2D rotate / flip engine, interrupt on finish
+ * G2D: rotate / flip engine (interrupt on finish),
+ * mixer: fill, blit with scaling, alpha blend (polling, ARGB8888).
+ * Mixer setup follows hftrx (ua1arn) and Linux sun8i: pipe 0 = V0 (bottom,
+ * has the scaler), pipe 1 = UI2 (top), result written by WB.
  */
 #include "platform.h"
 #include "ccu.h"
@@ -26,6 +29,36 @@
 /* ROT_INT */
 #define INT_FINISH      BV(0)   /* write 1 to clear */
 #define INT_FINISH_EN   BV(16)
+
+/* G2D_MIXER_CTRL / G2D_MIXER_INTERRUPT */
+#define MIX_START       BV(31)
+#define MIX_FINISH      BV(0)   /* write 1 to clear */
+
+/* V0_ATTCTL / UI_ATTR */
+#define LAY_EN          BV(0)
+#define LAY_ALPHA_MIX   (2 << 1)        /* pixel alpha * global alpha */
+#define LAY_FMT(x)      ((x) << 8)
+#define LAY_V0_UI_FMT   BV(15)          /* V0 reads UI (RGB) formats */
+#define LAY_GALPHA(x)   ((uint32_t)(x) << 24)
+
+/* BLD_FILL_COLOR_CTL */
+#define BLD_P0_FCEN     BV(0)           /* pipe 0 = fill color */
+#define BLD_P0_EN       BV(8)
+#define BLD_P1_EN       BV(9)
+
+#define BLD_ROP_V0      0x00F0
+#define BLD_SRC_OVER    0x03010301      /* pipe 1 over pipe 0 */
+
+/* VS_CTRL */
+#define VS_EN           BV(0)
+#define VS_COEF_WR      BV(8)           /* set while writing coefficients */
+#define VS_FRAC_BITS    19
+#define VS_STEP_SHIFT   1
+#define VS_COEFS        32              /* phases, 2 taps each */
+
+#define FMT             LAY_FBFMT_ARGB_8888
+#define BPP             4
+#define SIZE(w, h)      ((((h) - 1) << 16) | ((w) - 1))
 
 #define TIMEOUT_MS      100
 
@@ -89,4 +122,175 @@ int g2d_wait(void)
 		if (get_time_ms() - t > TIMEOUT_MS)
 			return -1;
 	return 0;
+}
+
+/* Mixer */
+
+static uint32_t rect_addr(const struct g2d_rect_t *r)
+{
+	return (uint32_t)(uintptr_t)r->fb + BPP * (r->y * r->stride + r->x);
+}
+
+static uint32_t rect_bytes(const struct g2d_rect_t *r)
+{
+	return BPP * ((r->h - 1) * r->stride + r->w);
+}
+
+static int rect_bad(const struct g2d_rect_t *r)
+{
+	return !r || !r->fb || !r->w || !r->h || r->x + r->w > r->stride;
+}
+
+/* All inputs off, rotate engine untouched */
+static void mix_reset(void)
+{
+	G2D_MIXER->G2D_MIXER_CTRL = 0;
+	G2D_VSU->VS_CTRL = 0;
+	G2D_V0->V0_ATTCTL = 0;
+	G2D_UI0->UI_ATTR = 0;
+	G2D_UI1->UI_ATTR = 0;
+	G2D_UI2->UI_ATTR = 0;
+	G2D_BLD->BLD_FILL_COLOR_CTL = 0;
+	G2D_BLD->BLD_KEY_CTL = 0;
+	G2D_BLD->BLD_PREMUL_CTL = 0;
+	G2D_BLD->BLD_OUT_COLOR = 0;
+	G2D_BLD->BLD_CSC_CTL = 0;
+	G2D_BLD->BLD_BK_COLOR = 0;
+	G2D_BLD->ROP_INDEX[0] = 0;
+	G2D_BLD->ROP_INDEX[1] = 0;
+}
+
+static void mix_v0(const struct g2d_rect_t *r, uint32_t attr)
+{
+	G2D_V0->V0_ATTCTL = attr;
+	G2D_V0->V0_PITCH0 = BPP * r->stride;
+	G2D_V0->V0_LADD0 = rect_addr(r);
+	G2D_V0->V0_HADD = 0;
+	G2D_V0->V0_FILLC = 0;
+	G2D_V0->V0_COOR = 0;
+	G2D_V0->V0_MBSIZE = SIZE(r->w, r->h);
+	G2D_V0->V0_SIZE = SIZE(r->w, r->h);
+}
+
+static void mix_ui2(const struct g2d_rect_t *r, uint32_t attr)
+{
+	G2D_UI2->UI_ATTR = attr;
+	G2D_UI2->UI_PITCH = BPP * r->stride;
+	G2D_UI2->UI_LADD = rect_addr(r);
+	G2D_UI2->UI_HADD = 0;
+	G2D_UI2->UI_FILLC = 0;
+	G2D_UI2->UI_COOR = 0;
+	G2D_UI2->UI_MBSIZE = SIZE(r->w, r->h);
+	G2D_UI2->UI_SIZE = SIZE(r->w, r->h);
+}
+
+/* Output size, write back to dst, start and wait */
+static int mix_run(const struct g2d_rect_t *dst)
+{
+	G2D_BLD->BLD_SIZE = SIZE(dst->w, dst->h);
+	G2D_WB->WB_ATT = FMT;
+	G2D_WB->WB_SIZE = SIZE(dst->w, dst->h);
+	G2D_WB->WB_PITCH0 = BPP * dst->stride;
+	G2D_WB->WB_LADD0 = rect_addr(dst);
+	G2D_WB->WB_HADD0 = 0;
+
+	G2D_MIXER->G2D_MIXER_INTERRUPT = MIX_FINISH;
+	G2D_MIXER->G2D_MIXER_CTRL |= MIX_START;
+
+	unsigned long t = get_time_ms();
+	while (!(G2D_MIXER->G2D_MIXER_INTERRUPT & MIX_FINISH))
+		if (get_time_ms() - t > TIMEOUT_MS) {
+			LOG_E("g2d: mixer timeout");
+			return -1;
+		}
+	G2D_MIXER->G2D_MIXER_INTERRUPT = MIX_FINISH;
+	return 0;
+}
+
+/* Linear filter: phase i weights (64 - 2i, 2i), sum 64 */
+static void vsu_coef(volatile uint32_t *c)
+{
+	for (int i = 0; i < 2 * VS_COEFS; i++)
+		c[i] = (i < VS_COEFS) ? ((2 * i) << 16) | ((64 - 2 * i) << 8) : 0;
+}
+
+static void vsu_set(const struct g2d_rect_t *dst, const struct g2d_rect_t *src)
+{
+	uint32_t hstep = ((uint64_t)src->w << VS_FRAC_BITS) / dst->w;
+	uint32_t vstep = ((uint64_t)src->h << VS_FRAC_BITS) / dst->h;
+
+	G2D_VSU->VS_CTRL = VS_EN;
+	G2D_VSU->VS_OUT_SIZE = SIZE(dst->w, dst->h);
+	G2D_VSU->VS_GLB_ALPHA = 0xFF;
+	G2D_VSU->VS_Y_SIZE = SIZE(src->w, src->h);
+	G2D_VSU->VS_Y_HSTEP = hstep << VS_STEP_SHIFT;
+	G2D_VSU->VS_Y_VSTEP = vstep << VS_STEP_SHIFT;
+	G2D_VSU->VS_Y_HPHASE = 0;
+	G2D_VSU->VS_Y_VPHASE0 = 0;
+	G2D_VSU->VS_C_SIZE = SIZE(src->w, src->h);
+	G2D_VSU->VS_C_HSTEP = hstep << VS_STEP_SHIFT;
+	G2D_VSU->VS_C_VSTEP = vstep << VS_STEP_SHIFT;
+	G2D_VSU->VS_C_HPHASE = 0;
+	G2D_VSU->VS_C_VPHASE0 = 0;
+
+	G2D_VSU->VS_CTRL |= VS_COEF_WR;
+	vsu_coef(G2D_VSU->VS_Y_HCOEF);
+	vsu_coef(G2D_VSU->VS_Y_VCOEF);
+	vsu_coef(G2D_VSU->VS_C_HCOEF);
+	G2D_VSU->VS_CTRL &= ~VS_COEF_WR;
+}
+
+int g2d_fill(const struct g2d_rect_t *dst, uint32_t argb)
+{
+	if (rect_bad(dst))
+		return -1;
+	dcache_flush((void *)(uintptr_t)rect_addr(dst), rect_bytes(dst));
+
+	mix_reset();
+	G2D_BLD->BLD_FILL_COLOR[0] = argb;
+	G2D_BLD->BLD_CH_ISIZE[0] = SIZE(dst->w, dst->h);
+	G2D_BLD->BLD_CH_OFFSET[0] = 0;
+	G2D_BLD->BLD_FILL_COLOR_CTL = BLD_P0_EN | BLD_P0_FCEN;
+	G2D_BLD->ROP_CTL = 0;
+	G2D_BLD->BLD_CTL = 0;
+	return mix_run(dst);
+}
+
+int g2d_blit(const struct g2d_rect_t *dst, const struct g2d_rect_t *src)
+{
+	if (rect_bad(dst) || rect_bad(src))
+		return -1;
+	dcache_clean((void *)(uintptr_t)rect_addr(src), rect_bytes(src));
+	dcache_flush((void *)(uintptr_t)rect_addr(dst), rect_bytes(dst));
+
+	mix_reset();
+	if (dst->w != src->w || dst->h != src->h)
+		vsu_set(dst, src);
+	mix_v0(src, LAY_EN | LAY_V0_UI_FMT | LAY_FMT(FMT) | LAY_GALPHA(0xFF));
+	G2D_BLD->BLD_CH_ISIZE[0] = SIZE(dst->w, dst->h);
+	G2D_BLD->BLD_CH_OFFSET[0] = 0;
+	G2D_BLD->BLD_FILL_COLOR_CTL = BLD_P0_EN;
+	G2D_BLD->ROP_CTL = BLD_ROP_V0;
+	G2D_BLD->BLD_CTL = BLD_SRC_OVER;
+	return mix_run(dst);
+}
+
+int g2d_blend(const struct g2d_rect_t *dst, const struct g2d_rect_t *src, uint8_t alpha)
+{
+	if (rect_bad(dst) || rect_bad(src) || dst->w != src->w || dst->h != src->h)
+		return -1;
+	dcache_clean((void *)(uintptr_t)rect_addr(src), rect_bytes(src));
+	dcache_flush((void *)(uintptr_t)rect_addr(dst), rect_bytes(dst));
+
+	mix_reset();
+	mix_v0(dst, LAY_EN | LAY_V0_UI_FMT | LAY_FMT(FMT) | LAY_GALPHA(0xFF));
+	mix_ui2(src, LAY_EN | LAY_ALPHA_MIX | LAY_FMT(FMT) | LAY_GALPHA(alpha));
+	for (int p = 0; p < 2; p++) {
+		G2D_BLD->BLD_CH_ISIZE[p] = SIZE(dst->w, dst->h);
+		G2D_BLD->BLD_CH_OFFSET[p] = 0;
+	}
+	G2D_BLD->BLD_FILL_COLOR_CTL = BLD_P0_EN | BLD_P1_EN;
+	G2D_BLD->ROP_CTL = BLD_ROP_V0;
+	G2D_BLD->BLD_CTL = BLD_SRC_OVER;
+	return mix_run(dst);
 }

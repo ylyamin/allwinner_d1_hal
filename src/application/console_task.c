@@ -9,6 +9,7 @@
 #include <font8x8_basic.h>
 #include <font16x16.h>
 #include <tlsf.h>
+#include <string.h>
 #include <tinyprintf.h>
 #include <tcon_lcd.h>
 #include <thermal.h>
@@ -18,7 +19,6 @@
 #endif
 
 #define BG_COLOR_1 0x0f00004f
-#define BG_COLOR_2 0x0f00004f0f00004f
 #define FONT_COLOR_1 0x0fffffff
 #define STRING_BUFF_SIZE 3000
 #define NEW_LINE_BUFF_SIZE 300
@@ -49,6 +49,21 @@ uint32_t row_num_max = 0;
 
 int console_task_init_done = 0;
 
+/* Set when the picture changed: display task rotates only then */
+int console_changed = 1;
+int gui_changed = 1;
+
+#define GUI_PERIOD_MS   100     /* status bar refresh, battery read over TWI */
+
+/* Background fill of a w-wide buffer area by G2D */
+static void console_fill(void *fb, uint32_t x, uint32_t y, uint32_t fw, uint32_t fh)
+{
+    struct g2d_rect_t r = { fb, w, x, y, fw, fh };
+
+    if (g2d_fill(&r, BG_COLOR_1))
+        LOG_E("console: fill failed");
+}
+
 void console_task_init(void)
 {
     timing_t timing = LCD_get_param();
@@ -63,7 +78,7 @@ void console_task_init(void)
     console_new_line_buf =  tlsf_malloc(mem_pool, NEW_LINE_BUFF_SIZE * sizeof(uint32_t));
 
     console_framebuffer =  tlsf_memalign(mem_pool, 16, w * h * 4 * FB_MULTIPLY);
-    gr_fill(console_framebuffer, w, h * FB_MULTIPLY, BG_COLOR_1);
+    console_fill(console_framebuffer, 0, 0, w, h * FB_MULTIPLY);
 
     fifo_init(&console_string_buf_fifo, console_string_buf, sizeof(uint8_t), STRING_BUFF_SIZE);
     fifo_init(&console_new_line_buf_fifo, console_new_line_buf, sizeof(uint32_t), NEW_LINE_BUFF_SIZE);
@@ -122,20 +137,10 @@ void console_clean_row(uint32_t shift_x, uint32_t shift_y)
     int offset_x = shift_x + w_margin;
     max_col_num = MAX(max_col_num, shift_x); //remember max row width
 
-    for (int x = 0; x < max_col_num - shift_x; x += 2) {
-        for (int y = 0; y < ch_size; y++) {
-            *(volatile uint64_t *)((uintptr_t) console_framebuffer + 4 * ((y + offset_y) * w + x + offset_x)) = BG_COLOR_2;
-        }
-    }
-}
-
-void console_clean_end_row(void)
-{
-    int offset_y = (shift_y + h_margin) * w;
-
-    for (int y = offset_y ; y < offset_y + (ch_size * w); y += 2) {
-        *(volatile uint64_t *)((uintptr_t) console_framebuffer + 4 * y) = BG_COLOR_2;
-    }
+    /* even width: same pixels as the former 2-pixel CPU loop */
+    uint32_t cw = (max_col_num - shift_x + 1) & ~1u;
+    if (cw)
+        console_fill(console_framebuffer, offset_x, offset_y, cw, ch_size);
 }
 
 void console_string_buf_write(uint8_t ch)
@@ -175,6 +180,7 @@ void console_render(void)
 {
     while(fifo_get_available(&console_string_buf_fifo))
     {
+        console_changed = 1;
         char symbol = console_string_buf_read();
 
         if(symbol > 31 && symbol < 127) { //normal symbol
@@ -233,7 +239,7 @@ void gui_init(void)
     h = timing.lcd_scale_w;
     
     gui_framebuffer =  tlsf_memalign(mem_pool, 16, w * 20 * 4);
-    gr_fill(gui_framebuffer, w, 20, BG_COLOR_1);
+    console_fill(gui_framebuffer, 0, 0, w, 20);
 	gr_draw_hline_xyw(gui_framebuffer, w, h, /*x*/ 10, /*y*/ 18, /*ww*/ w - 20, 0xffffffff);
 
     thermal_init();
@@ -241,7 +247,14 @@ void gui_init(void)
 
 void gui(void)
 {
+    static unsigned long t;
+    static char prev[128];
     uint32_t gui_shift_x = 0;
+
+    if (get_time_ms() - t < GUI_PERIOD_MS)
+        return;
+    t = get_time_ms();
+
     int num1,num2;
     char str_out1[20], str_out2[40];
 
@@ -270,6 +283,12 @@ void gui(void)
     for (int j = 0; j < num2; j++)
         if (cols - num2 + j >= 0)
             line[cols - num2 + j] = str_out2[j];
+
+    /* redraw only when the text changed */
+    if (memcmp(line, prev, cols) == 0)
+        return;
+    memcpy(prev, line, cols);
+    gui_changed = 1;
 
     for (int j = 0; j < cols; j++)
     {

@@ -8,6 +8,7 @@
 #include <ccu.h>
 #include <mipi_dsi.h>
 #include <tlsf.h>
+#include <console_task.h>
 
 extern timing_t LCD_get_param(void);
 extern void LCD_gpio_init(void);
@@ -21,11 +22,11 @@ extern uint8_t *gui_framebuffer;
 #ifdef CONFIG_USE_DOOM
 extern uint32_t *doom_framebuffer;
 #endif
-/* Double buffered: G2D draws into back buffer [back], DE shows the other one */
+/* Double buffered: G2D draws into the back buffer, DE shows the other one */
 uint8_t *framebuffer1[2];
 uint8_t *framebuffer2[2];
 uint8_t *framebuffer3[2];
-static int back = 1, doom_back = 1;
+static int back1 = 1, back3 = 1, doom_back = 1;
 
 struct g2d_rot_t g2d_rot_config;
 struct g2d_rot_t g2d_rot_doom_config;
@@ -154,9 +155,6 @@ void display_task_init(void)
 	//5 panel power, reset and init commands, start of video stream
 	LCD_panel_init();
 
-	//6
-	g2d_init();
-
     g2d_rot_config.src_fb = console_framebuffer; //framebuffer;
     g2d_rot_config.dst_fb = framebuffer1[0];
     g2d_rot_config.src_w = timing.lcd_scale_h;//1280
@@ -230,21 +228,30 @@ void display_task_exec(void)
 		if (line_y > h) line_y = 0; 									//reset in the end
 	} 
 #endif
-	/* last flip not done yet (before vsync): its old buffers may still be on screen */
-	if (de_commit_busy())
+	void *fb1 = NULL, *fb3 = NULL;
+
+	/* nothing new, or last flip not done yet (old buffers may still be on screen) */
+	if ((!console_changed && !gui_changed) || de_commit_busy())
 		return;
 
-	g2d_rot_config.dst_fb = framebuffer1[back];
-	g2d_rotate(&g2d_rot_config);
-	g2d_wait();
+	if (console_changed) {
+		console_changed = 0;
+		fb1 = g2d_rot_config.dst_fb = framebuffer1[back1];
+		g2d_rotate(&g2d_rot_config);
+		g2d_wait();
+		back1 = !back1;
+	}
 
-	g2d_rot_config_gui.dst_fb = framebuffer3[back];
-	g2d_rotate(&g2d_rot_config_gui);
-	g2d_wait();
+	if (gui_changed) {
+		gui_changed = 0;
+		fb3 = g2d_rot_config_gui.dst_fb = framebuffer3[back3];
+		g2d_rotate(&g2d_rot_config_gui);
+		g2d_wait();
+		back3 = !back3;
+	}
 
-	de_layer_addr(framebuffer1[back], NULL, framebuffer3[back]);
+	de_layer_addr(fb1, NULL, fb3);
 	de_commit();
-	back = !back;
 }
 
 /* Doom frame to its back buffer, shown at next vsync */

@@ -257,8 +257,21 @@ $(SD_IMAGE): all boot
 
 sd: $(SD_IMAGE)
 
+# SD images for all boards: image/<board>_sd_image.img
+PLATFORMS = DEVTERM:MIPI UCONSOLE:MIPI SIPEED:RGB
+NO_BOARD  = CONFIG_PLATFORM_DEVTERM= CONFIG_PLATFORM_UCONSOLE= CONFIG_PLATFORM_SIPEED= \
+            CONFIG_LCD_LVDS= CONFIG_LCD_MIPI= CONFIG_LCD_RGB=
+
+platforms:
+	$(CMD_PREFIX)set -e; for p in $(PLATFORMS); do \
+		board=$${p%%:*}; lcd=$${p##*:}; \
+		echo PLATFORM $$board $$lcd; \
+		$(MAKE) --no-print-directory sd $(NO_BOARD) CONFIG_PLATFORM_$$board=y CONFIG_LCD_$$lcd=y; \
+	done
+	$(CMD_PREFIX)$(MAKE) --no-print-directory clean
+
 sd-burn:
-	@echo SD BURN
+	@echo SD BURN $(SD_IMAGE)
 	$(CMD_PREFIX)sudo dd if=$(SD_IMAGE) of=$(SD_MOUNT)
 
 sd-clean:
