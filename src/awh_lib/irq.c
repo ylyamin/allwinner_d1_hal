@@ -58,6 +58,7 @@ void handle_interrupt(uint64_t mcause);
  * so write straight to the UART */
 static void report_exception(uint64_t mcause, uint64_t mepc)
 {
+	uart_flush();
 	uart_puts("\nException ");
 	uart_puthex(mcause);
 	if (mcause < ARRAY_SIZE(exception_names)) {
@@ -92,6 +93,7 @@ void handle_trap(void)
 		}
 		else
 		{
+			uart_flush();
 			tfp_printf("Unknown interrupt %d\n", (int)(mcause & ~(1UL << 63)));
 			while(1)
 				;
@@ -116,6 +118,7 @@ void handle_interrupt(uint64_t mcause) {
 			//LOG_D("Handle irq: %d",irq);
 			(irq_handlers_array[irq])();
 		}else{
+			uart_flush();
 			tfp_printf("Unknown irq: %d\n",irq);
 			while(1)
 				;

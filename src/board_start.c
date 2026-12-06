@@ -66,6 +66,7 @@ void board_start(void)
 /* Bootloader: only ccu, uart, logo */
 #ifndef BOOTLOADER
 	irq_init();
+	uart_tx_irq_init();
 
 #ifdef CONFIG_USE_PMP
 	csr_write_pmpaddr0((0x40000000 >> 2) | 0b011111111111111111);  //1M

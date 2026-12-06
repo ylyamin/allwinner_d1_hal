@@ -110,9 +110,9 @@ Datasheets, manuals: [documentation/documentation.md](documentation/documentatio
 ## TODO
 - UART: TX by interrupt instead of blocking
 - LCD: double buffered output
-- G2D: more functions
-- Alpha channel in DE or G2D
-- PNG for pictures or alternatives
+- G2D: more functions ?
+- Alpha channel in DE or G2D ?
+- PNG for pictures or alternatives ?
 
 - SD: SMHC internal DMA instead of FIFO
 - `display_task.c` give framebuffer data to console and gui

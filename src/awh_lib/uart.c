@@ -2,13 +2,22 @@
 /*
  * File: uart.c
  * Author: ylyamin
- * UART 8N1, polling TX. Pins from config.h.
+ * UART 8N1. TX: polling until uart_tx_irq_init(), then ring buffer + interrupt.
+ * Pins from config.h.
  */
 #include "platform.h"
 #include "gpio.h"
 #include "ccu.h"
+#include "irq.h"
 #include "log.h"
 #include "uart.h"
+
+/* UART_DLH_IER (DLAB = 0) */
+#define IER_ETBEI       BV(1)   /* TX holding register empty */
+
+/* UART_IIR_FCR (read) */
+#define IIR_IID_MASK    0xF
+#define IIR_IID_BUSY    0x7     /* cleared by reading USR */
 
 /* UART_IIR_FCR (write) */
 #define FCR_FIFOE       BV(0)
@@ -25,7 +34,14 @@
 #define USR_BUSY        BV(0)
 #define USR_TFNF        BV(1)
 
+#define TX_BUF_SIZE     4096    /* power of 2 */
+
 static UART_TypeDef *console = CONFIG_UART_NUM;
+
+/* head: next write, tail: next read; free-running, index % size */
+static char tx_buf[TX_BUF_SIZE];
+static volatile uint32_t tx_head, tx_tail;
+static volatile int tx_irq;
 
 static struct gpio_t uart_gpio[] = {
 	{ .gpio = CONFIG_UART_PIN_GROUP, .pin = BV(CONFIG_UART_PIN_TX) | BV(CONFIG_UART_PIN_RX),
@@ -61,11 +77,62 @@ void uart_init(UART_TypeDef *uart, uint32_t baudrate)
 }
 
 /* Bounded wait: also used by exception report, no timer there */
-static void uart_tx(char c)
+static void uart_tx_poll(char c)
 {
 	for (int i = 0; i < 1000000 && !(console->UART_USR & USR_TFNF); i++)
 		;
 	console->UART_RBR_THR_DLL = c;
+}
+
+/* Fill TX FIFO from ring buffer, interrupt off when empty */
+static void uart_irq_handler(void)
+{
+	if ((console->UART_IIR_FCR & IIR_IID_MASK) == IIR_IID_BUSY)
+		(void)console->UART_USR;
+
+	while (tx_tail != tx_head && (console->UART_USR & USR_TFNF))
+		console->UART_RBR_THR_DLL = tx_buf[tx_tail++ % TX_BUF_SIZE];
+
+	if (tx_tail == tx_head)
+		console->UART_DLH_IER &= ~IER_ETBEI;
+}
+
+/* Interrupts off: called from main code and from IRQ handlers (LOG) */
+static void uart_tx(char c)
+{
+	if (!tx_irq) {
+		uart_tx_poll(c);
+		return;
+	}
+
+	uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
+
+	/* full: send oldest byte by polling, works with interrupts off too */
+	if (tx_head - tx_tail == TX_BUF_SIZE)
+		uart_tx_poll(tx_buf[tx_tail++ % TX_BUF_SIZE]);
+	tx_buf[tx_head++ % TX_BUF_SIZE] = c;
+	console->UART_DLH_IER |= IER_ETBEI;
+
+	csr_set_bits_mstatus(mie);
+}
+
+/* After irq_init(): TX through ring buffer + interrupt */
+void uart_tx_irq_init(void)
+{
+	int irq = UART0_IRQn + (int)(((uintptr_t)console - UART0_BASE) / (UART1_BASE - UART0_BASE));
+
+	irq_assign(irq, (void *)uart_irq_handler);
+	irq_enable(irq);
+	tx_irq = 1;
+}
+
+/* Back to polling, send what is buffered: exception report */
+void uart_flush(void)
+{
+	tx_irq = 0;
+	console->UART_DLH_IER &= ~IER_ETBEI;
+	while (tx_tail != tx_head)
+		uart_tx_poll(tx_buf[tx_tail++ % TX_BUF_SIZE]);
 }
 
 void uart_putchar(char c)
@@ -92,21 +159,4 @@ void uart_putc(void *p, char c)
 {
 	(void)p;
 	uart_putchar(c);
-}
-
-/* Console command "uart": settings and all printable characters */
-void uart_test(void)
-{
-	/* divisor readable only with DLAB */
-	uart_wait_idle(console);
-	console->UART_LCR |= LCR_DLAB;
-	uint32_t div = (console->UART_RBR_THR_DLL & 0xff) | ((console->UART_DLH_IER & 0xff) << 8);
-	console->UART_LCR &= ~LCR_DLAB;
-
-	LOG_I("uart: APB1 %d Hz, divisor %d, baud %d", (int)ccu_apb1_clk_get(), (int)div,
-	      div ? (int)(ccu_apb1_clk_get() / (16 * div)) : 0);
-	for (char c = ' '; c <= '~'; c++)
-		uart_putchar(c);
-	uart_putchar('\n');
-	LOG_I("uart: ok");
 }
