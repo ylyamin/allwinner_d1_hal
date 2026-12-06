@@ -53,19 +53,13 @@ include $(SRC_DIR)/external/Makefile
 # Conditional sources: SRC-$(CONFIG_xxx) += file.c
 SRC +=	$(SRC-y)
 
-#Toolcahin
+#Toolchain
 XFEL_DIR = $(TOOLCHAIN_INSTALL_DIR)/xfel
 T_HEAD_DEBUGSERVER_DIR = $(TOOLCHAIN_INSTALL_DIR)/T-HEAD_DebugServer
-XUANTIE_900_GCC_ELF_NEWLIB_DIR = $(TOOLCHAIN_INSTALL_DIR)/Xuantie-900-gcc-elf-newlib-x86_64-V2.8.1
 XPACK_RISCV_NONE_ELF_GCC_DIR = $(TOOLCHAIN_INSTALL_DIR)/xpack-riscv-none-elf-gcc-14.2.0-2
-RISCV_MUSLEABI_GCC_DIR = $(TOOLCHAIN_INSTALL_DIR)/riscv64-linux-musleabi_for_x86_64-pc-linux-gnu
-RISCV_GLIB_GCC_THEAD_DIR = $(TOOLCHAIN_INSTALL_DIR)/riscv64-glibc-gcc-thead_20200702
 
 T_HEAD_DEBUGSERVER_BIN = $(T_HEAD_DEBUGSERVER_DIR)/DebugServerConsole.elf
-XUANTIE_900_GCC_ELF_NEWLIB_BIN = $(XUANTIE_900_GCC_ELF_NEWLIB_DIR)/bin/riscv64-unknown-elf-
 XPACK_RISCV_NONE_ELF_GCC_BIN = $(XPACK_RISCV_NONE_ELF_GCC_DIR)/bin/riscv-none-elf-
-RISCV_MUSLEABI_GCC_BIN = $(RISCV_MUSLEABI_GCC_DIR)/bin/riscv64-unknown-linux-musl-
-RISCV_GLIB_GCC_THEAD_BIN = $(RISCV_GLIB_GCC_THEAD_DIR)/bin/riscv64-unknown-linux-gnu-
 
 $(XFEL_DIR):
 	@echo XFEL INSTALL
@@ -86,15 +80,6 @@ $(T_HEAD_DEBUGSERVER_DIR)-remove:
 	@echo T_HEAD_DEBUGSERVER REMOVE
 	$(CMD_PREFIX)rm -rf $(TOOLCHAIN_INSTALL_DIR)/T-Head-DebugServer*
 	$(CMD_PREFIX)sudo rm -rf $(TOOLCHAIN_INSTALL_DIR)/T-HEAD_DebugServer*
-
-#$(XUANTIE_900_GCC_ELF_NEWLIB_DIR):
-#	@echo XUANTIE_900_GCC_ELF_NEWLIB INSTALL
-#	$(CMD_PREFIX)wget -P $(TOOLCHAIN_INSTALL_DIR) https://occ-oss-prod.oss-cn-hangzhou.aliyuncs.com/resource//1705395512373/Xuantie-900-gcc-elf-newlib-x86_64-V2.8.1-20240115.tar.gz
-#	$(CMD_PREFIX)tar -C $(TOOLCHAIN_INSTALL_DIR) -xvzf $(TOOLCHAIN_INSTALL_DIR)/Xuantie-900-gcc-elf-newlib-x86_64-V2.8.1-20240115.tar.gz
-
-#$(XUANTIE_900_GCC_ELF_NEWLIB_DIR)-remove:
-#	@echo XUANTIE_900_GCC_ELF_NEWLIB REMOVE
-#	$(CMD_PREFIX)rm -rf $(TOOLCHAIN_INSTALL_DIR)/Xuantie-900-gcc-elf-newlib-x86_64-V2.8.1*
 
 $(XPACK_RISCV_NONE_ELF_GCC_DIR):
 	@echo XPACK_RISCV_NONE_ELF_GCC INSTALL

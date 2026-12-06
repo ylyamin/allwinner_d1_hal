@@ -94,7 +94,7 @@ void cmd_fan(void)
 
 void console_find_command(const char *str, size_t n)
 {
-    int cmd_found, cmd_num;
+    int cmd_found = 0, cmd_num = 0;
     if(str[0])
     {
         for(int i = 0; i < ARRAY_SIZE(commands); i++)
