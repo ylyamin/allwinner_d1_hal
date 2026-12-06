@@ -5,7 +5,7 @@ Is minimal bare-metal library could be used to run own OS or whatever. A depende
 Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t113), [p-boot](https://github.com/davidwed/p-boot) and [hftrx_tinyusb](https://github.com/ua1arn/hftrx_tinyusb) projects.
 
 - You can play DOOM on this!
-![Lichee_RV_doom](documentation/Pics/Lichee_RV_doom.jpg)
+![Devterm_R01_doom](documentation/Pics/Devterm_R01_doom.jpg)
 - Working graphics with LCD MIPI DSI/LVDS/RGB
 - USB Host with support USB 2.0/1.0 Keyboard, Mouse
 - TWI (I2C) supported AXP228 Power management chip
@@ -186,7 +186,6 @@ https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os <br>
 https://whycan.com/t_11784.html <br>
 
 ## TODO
-- tcon one file
 - what toolchain better
 - UART: TX by IRQ instead of blocking
 - SD: SMHC internal DMA instead of FIFO
