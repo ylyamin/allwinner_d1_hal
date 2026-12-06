@@ -10,6 +10,5 @@
 
 void thermal_init(void);
 int  thermal_get_temp(int *temp_c);    /* 0 / -1 if no data yet */
-void thermal_test(void);
 
 #endif

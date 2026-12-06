@@ -1,5 +1,5 @@
 SRC +=	$(SRC_DIR)/application/main.c
-SRC +=	$(SRC_DIR)/application/hid_app.c
+SRC-$(CONFIG_USE_USB) +=	$(SRC_DIR)/application/hid_app.c
 SRC +=	$(SRC_DIR)/application/console_task.c
 SRC +=	$(SRC_DIR)/application/command.c
 SRC-$(CONFIG_USE_DOOM) +=	$(SRC_DIR)/application/doom/doom_task.c

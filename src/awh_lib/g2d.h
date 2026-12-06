@@ -31,6 +31,5 @@ struct g2d_rot_t {
 void g2d_init(void);
 int  g2d_rotate(const struct g2d_rot_t *cfg);   /* start, returns at once */
 int  g2d_wait(void);                            /* 0 done / -1 timeout */
-void g2d_test(void);
 
 #endif

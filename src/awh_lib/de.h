@@ -54,6 +54,5 @@ void de_layer_swap(void);
 void de_layer_register_semaphore(void);
 void de_pipe(uint8_t pipe_0_enable, uint8_t pipe_1_enable);
 void de_int_vblank(void);
-void de_test(void);
 
 #endif /* DE_H_ */

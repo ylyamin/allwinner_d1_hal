@@ -110,20 +110,3 @@ void gr_draw_line(void *fb, uint32_t w, uint32_t h, int16_t x0, int16_t y0, int1
 		}
 	}
 }
-
-/* Console command "gr": draw on 16x16 buffer, count pixels */
-void gr_test(void)
-{
-	static uint32_t fb[16 * 16];
-	int n;
-
-	gr_fill(fb, 16, 16, 0);
-	gr_draw_line(fb, 16, 16, 0, 0, 15, 15, 1);         /* diagonal: 16 */
-	gr_draw_hline_xyw(fb, 16, 16, 0, 15, 20, 1);       /* clipped: 16, 1 shared */
-	gr_draw_vline_xyy(fb, 16, 16, 0, 15, 0, 1);        /* 16, 2 shared */
-
-	n = 0;
-	for (int i = 0; i < 16 * 16; i++)
-		n += fb[i];
-	LOG_I("gr: %d pixels (expected 45) %s", n, n == 45 ? "ok" : "FAIL");
-}

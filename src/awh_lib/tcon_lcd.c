@@ -344,20 +344,3 @@ void tcon_lcd_disable(void)
 		tcon_lvds_phy(0);
 	}
 }
-
-/* Console command "tcon": clocks and TCON registers */
-void tcon_lcd_test(void)
-{
-	LOG_I("tcon: type %d, clk %d Hz, PLL_VIDEO0 0x%08x, TCONLCD_CLK 0x%08x BGR 0x%08x", (int)lcd_type,
-	      (int)ccu_tcon_get_clk(), CCU->PLL_VIDEO0_CTRL_REG, CCU->TCONLCD_CLK_REG, CCU->TCONLCD_BGR_REG);
-	LOG_I("tcon: GCTL 0x%08x GINT0 0x%08x CTL 0x%08x DCLK 0x%08x",
-	      TCON_LCD0->LCD_GCTL_REG, TCON_LCD0->LCD_GINT0_REG, TCON_LCD0->LCD_CTL_REG, TCON_LCD0->LCD_DCLK_REG);
-	LOG_I("tcon: BASIC 0x%08x 0x%08x 0x%08x 0x%08x",
-	      TCON_LCD0->LCD_BASIC0_REG, TCON_LCD0->LCD_BASIC1_REG, TCON_LCD0->LCD_BASIC2_REG, TCON_LCD0->LCD_BASIC3_REG);
-	LOG_I("tcon: HV_IF 0x%08x CPU_IF 0x%08x LVDS_IF 0x%08x IO_POL 0x%08x IO_TRI 0x%08x",
-	      TCON_LCD0->LCD_HV_IF_REG, TCON_LCD0->LCD_CPU_IF_REG, TCON_LCD0->LCD_LVDS_IF_REG,
-	      TCON_LCD0->LCD_IO_POL_REG, TCON_LCD0->LCD_IO_TRI_REG);
-	LOG_I("tcon: CPU_TRI 0x%08x 0x%08x 0x%08x, TOP PORT_SEL 0x%x GATE 0x%x",
-	      TCON_LCD0->LCD_CPU_TRIx_REG[0], TCON_LCD0->LCD_CPU_TRIx_REG[1], TCON_LCD0->LCD_CPU_TRIx_REG[2],
-	      TCON_TOP->TCON_TOP_PORT_SEL, TCON_TOP->TCON_TOP_GATE_SRC);
-}

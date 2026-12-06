@@ -7,20 +7,10 @@
 #include <gpio.h>
 #include <uart.h>
 #include <timer.h>
-#include <thermal.h>
 #include <led.h>
-#include <gr.h>
-#include <g2d.h>
-#include <de.h>
-#include <tcon_lcd.h>
-#ifdef CONFIG_USE_TWI
 #include <twi.h>
-#endif
 #ifdef CONFIG_USE_SMHC
 #include <smhc.h>
-#endif
-#ifdef CONFIG_USE_DMAC
-#include <dmac.h>
 #endif
 #ifdef CONFIG_USE_AUDIO
 #include <audio.h>
@@ -37,24 +27,14 @@ commands_t commands[] = {
 #ifdef CONFIG_USE_DOOM
     {.cmd = "doom",     .hlp = "doom game",     .func = doom_task_run,  },
 #endif
-    {.cmd = "fan",      .hlp = "turn on fan",   .func = cmd_fan,        },
+    {.cmd = "fan",      .hlp = "fan on/off",    .func = cmd_fan,        },
     {.cmd = "gpio",     .hlp = "GPIO port registers", .func = gpio_test, },
     {.cmd = "uart",     .hlp = "UART settings + characters", .func = uart_test, },
     {.cmd = "timer",    .hlp = "TIMER0 1 kHz interrupts", .func = timer_test, },
-    {.cmd = "thermal",  .hlp = "temperature + calibration", .func = thermal_test, },
     {.cmd = "led",      .hlp = "blink status LED", .func = led_test, },
-    {.cmd = "gr",       .hlp = "drawing self check", .func = gr_test, },
-    {.cmd = "g2d",      .hlp = "G2D rotate 90 check", .func = g2d_test, },
-    {.cmd = "de",       .hlp = "display mixer state", .func = de_test, },
-    {.cmd = "tcon",     .hlp = "LCD timing controller state", .func = tcon_lcd_test, },
-#ifdef CONFIG_USE_TWI
     {.cmd = "twi",      .hlp = "TWI0 bus scan", .func = twi_test, },
-#endif
 #ifdef CONFIG_USE_SMHC
     {.cmd = "sd",       .hlp = "SD card init + read test", .func = smhc_test, },
-#endif
-#ifdef CONFIG_USE_DMAC
-    {.cmd = "dma",      .hlp = "DMA memcpy test", .func = dmac_test, },
 #endif
 #ifdef CONFIG_USE_AUDIO
     {.cmd = "beep",     .hlp = "audio 1 kHz test", .func = audio_test, },
@@ -87,8 +67,12 @@ void cmd_fan(void)
             .state = GPIO_RESET,
         },
     };
+    static int fan_on;
+
+    fan_on = !fan_on;
     gpio_init(fan_gpio, ARRAY_SIZE(fan_gpio));
-    gpio_set(&fan_gpio[0], GPIO_SET);
+    gpio_set(&fan_gpio[0], fan_on ? GPIO_SET : GPIO_RESET);
+    small_printf("fan %s\n", fan_on ? "on" : "off");
 }
 
 

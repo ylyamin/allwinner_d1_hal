@@ -19,6 +19,6 @@ SRC +=	$(SRC_DIR)/awh_lib/tcon_lcd.c
 
 SRC +=	$(SRC_DIR)/awh_lib/twi.c
 SRC +=	$(SRC_DIR)/awh_lib/uart.c
-SRC +=	$(SRC_DIR)/awh_lib/usb.c
+SRC-$(CONFIG_USE_USB) +=	$(SRC_DIR)/awh_lib/usb.c
 
 INC +=	$(SRC_DIR)/awh_lib

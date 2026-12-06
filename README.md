@@ -1,5 +1,5 @@
 # Allwinner D1 HAL
-Bare-metal hardware abstraction layer for the [Allwinner D1H](https://d1.docs.aw-ol.com/en/) RISC-V SoC (XuanTie C906).<br>
+AWH - baremetal hardware abstraction layer for the [Allwinner D1H](https://d1.docs.aw-ol.com/en/) RISC-V SoC (XuanTie C906).<br>
 Register-level C library, no libc, no dependencies: a small, readable base for your own OS, game, emulator or hardware experiment.<br>
 (Based on [allwinner_t113](https://github.com/robots/allwinner_t113), [p-boot](https://github.com/davidwed/p-boot) and [hftrx_tinyusb](https://github.com/ua1arn/hftrx_tinyusb))
 
@@ -108,8 +108,6 @@ src/
 Datasheets, manuals: [documentation/documentation.md](documentation/documentation.md)
 
 ## TODO
-- Toolchain: compare alternatives
-- Clean config and commands 
 - UART: TX by interrupt instead of blocking
 - LCD: double buffered output
 - G2D: more functions

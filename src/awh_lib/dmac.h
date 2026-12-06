@@ -62,6 +62,5 @@ void dmac_start(int ch, struct dmac_desc *desc);
 void dmac_stop(int ch);
 int  dmac_busy(int ch);
 int  dmac_memcpy(int ch, void *dst, const void *src, uint32_t len);
-void dmac_test(void);
 
 #endif

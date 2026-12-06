@@ -337,16 +337,3 @@ void de_int_vblank(void)
 	if (changed)
 		de_commit();
 }
-
-/* Console command "de": mixer state */
-void de_test(void)
-{
-	LOG_I("de: GLB CTL 0x%x STS 0x%x SIZE 0x%08x", DE_MUX_GLB->CTL, DE_MUX_GLB->STS, DE_MUX_GLB->SIZE);
-	LOG_I("de: BLD FILL 0x%x RT 0x%x SIZE 0x%08x", DE_MUX_BLD->FILLCOLOR_CTL, DE_MUX_BLD->CH_RTCTL, DE_MUX_BLD->SIZE);
-	for (int p = 0; p < 2; p++)
-		LOG_I("de: pipe %d size 0x%08x offset 0x%08x", p, DE_MUX_BLD->PIPE[p].CH_ISIZE, DE_MUX_BLD->PIPE[p].CH_OFFSET);
-	LOG_I("de: V ATTCTL 0x%08x addr 0x%08x, UI ATTCTL 0x%08x addr 0x%08x, GSU 0x%x",
-	      DE_MUX_OVL_V->LAYER[0].ATTCTL, DE_MUX_OVL_V->LAYER[0].TOP_LADD0,
-	      DE_MUX_OVL_UI1->LAYER[0].ATTCTL, DE_MUX_OVL_UI1->LAYER[0].TOP_LADD, DE_MUX_GSU1->CTRL_REG);
-	LOG_I("de: commit %s", de_commit_wait() ? "pending (no vsync?)" : "ok");
-}

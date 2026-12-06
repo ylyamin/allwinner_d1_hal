@@ -303,7 +303,9 @@ void doom_task_run(void)
 #ifdef CONFIG_USE_AUDIO
         doom_sound_pump();
 #endif
+#ifdef CONFIG_USE_USB
         usb_task_exec();
+#endif
         if (doom_task_exec())
         {
             g2d_rotate(&g2d_rot_doom_config);

@@ -18,6 +18,5 @@ void gr_draw_vline_xyy(void *fb, uint32_t w, uint32_t h, int16_t x, int16_t y0, 
 void gr_draw_hline_xyw(void *fb, uint32_t w, uint32_t h, int16_t x, int16_t y, int16_t ww, uint32_t color);
 void gr_draw_hline_xxy(void *fb, uint32_t w, uint32_t h, int16_t x0, int16_t x1, int16_t y, uint32_t color);
 void gr_draw_line(void *fb, uint32_t w, uint32_t h, int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint32_t color);
-void gr_test(void);
 
 #endif

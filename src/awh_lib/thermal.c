@@ -71,16 +71,3 @@ int thermal_get_temp(int *temp_c)
 	*temp_c = raw_to_mc(raw) / 1000;
 	return 0;
 }
-
-/* Console command "thermal" */
-void thermal_test(void)
-{
-	int t;
-
-	LOG_I("thermal: efuse 0x%08x, cdata 0x%03x, raw 0x%03x",
-	      SID->SID_THS_CALIB, THS->THS_CDATA & DATA_MASK, THS->THS_DATA & DATA_MASK);
-	if (thermal_get_temp(&t))
-		LOG_E("thermal: no data");
-	else
-		LOG_I("thermal: %d C", t);
-}

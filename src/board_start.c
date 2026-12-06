@@ -85,9 +85,7 @@ void board_start(void)
 	dmac_init();
 #endif
 
-#ifdef CONFIG_USE_TWI
 	twi_init(TWI0, 400000);
-#endif
 
 #ifdef CONFIG_USE_AUDIO
 	audio_init();

@@ -29,7 +29,9 @@ void main(void)
 
     console_task_inputs_init();
 
+#ifdef CONFIG_USE_USB
     usb_task_init();
+#endif
     
 #ifdef CONFIG_USE_DOOM
     int i = 0;
@@ -37,7 +39,9 @@ void main(void)
 
     while(1)
     {
+#ifdef CONFIG_USE_USB
         usb_task_exec(); // runs with dcache off, see usb_task.c
+#endif
                 
         console_render();    
         
