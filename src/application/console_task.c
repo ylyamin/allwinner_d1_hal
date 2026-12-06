@@ -19,7 +19,7 @@
 #endif
 
 #define BG_COLOR_1 0x0f00004f
-#define FONT_COLOR_1 0x0fffffff
+#define FONT_COLOR_1 0xa0ffffff     /* alpha 0xa0: text 63% over wallpaper */
 #define STRING_BUFF_SIZE 3000
 #define NEW_LINE_BUFF_SIZE 300
 #define FB_MULTIPLY 2

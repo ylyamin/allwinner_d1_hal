@@ -110,10 +110,6 @@ src/
 Datasheets, manuals: [documentation/documentation.md](documentation/documentation.md)
 
 ## TODO
-- G2D: more functions ?
-- Alpha channel by DE or G2D ?
-- PNG for pictures or alternatives ?
-
 - SD: SMHC internal DMA instead of FIFO
 - `display_task.c` give framebuffer data to console and gui
 - PWM: LCD backlight

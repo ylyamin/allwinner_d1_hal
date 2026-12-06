@@ -9,6 +9,9 @@
 #include <mipi_dsi.h>
 #include <tlsf.h>
 #include <console_task.h>
+#ifdef CONFIG_USE_WALLPAPER
+#include <wallpaper.h>
+#endif
 
 extern timing_t LCD_get_param(void);
 extern void LCD_gpio_init(void);
@@ -27,6 +30,13 @@ uint8_t *framebuffer1[2];
 uint8_t *framebuffer2[2];
 uint8_t *framebuffer3[2];
 static int back1 = 1, back3 = 1, doom_back = 1;
+
+/* Wallpaper (CONFIG_USE_WALLPAPER), landscape before rotation: scaled picture
+ * (console size) and compose buffers; NULL = off. Status bar is rotated to the
+ * right screen edge = top rows of the wallpaper. */
+static uint8_t *wall_fb, *comp_fb, *comp_gui_fb;
+
+static void layer_rotate(struct g2d_rot_t cfg, void *comp, void *dst);
 
 struct g2d_rot_t g2d_rot_config;
 struct g2d_rot_t g2d_rot_doom_config;
@@ -164,8 +174,20 @@ void display_task_init(void)
 	g2d_rot_config.rot_angle = CW_90;
     g2d_rot_config.fmt = LAY_FBFMT_ARGB_8888;
 
-	g2d_rotate(&g2d_rot_config); //rotate framebuffer - after rotation vertical lines gone ?
-	g2d_wait();
+#ifdef CONFIG_USE_WALLPAPER
+	/* scale the picture once to console size */
+	uint32_t cw = g2d_rot_config.src_w, ch = g2d_rot_config.src_h;
+	wall_fb = tlsf_memalign(mem_pool, 64, cw * ch * 4);
+	comp_fb = tlsf_memalign(mem_pool, 64, cw * ch * 4);
+	comp_gui_fb = tlsf_memalign(mem_pool, 64, cw * 20 * 4);
+	struct g2d_rect_t src = { (void *)wallpaper, WALLPAPER_W, 0, 0, WALLPAPER_W, WALLPAPER_H };
+	struct g2d_rect_t dst = { wall_fb, cw, 0, 0, cw, ch };
+	if (!wall_fb || !comp_fb || !comp_gui_fb || g2d_blit(&dst, &src)) {
+		LOG_E("display: wallpaper off");
+		wall_fb = NULL;
+	}
+#endif
+	layer_rotate(g2d_rot_config, comp_fb, framebuffer1[0]);
 	
 #ifdef CONFIG_USE_DOOM
     g2d_rot_doom_config.src_fb = doom_framebuffer;
@@ -187,13 +209,27 @@ void display_task_init(void)
 	g2d_rot_config_gui.rot_angle = CW_90;
     g2d_rot_config_gui.fmt = LAY_FBFMT_ARGB_8888;
 
-   	g2d_rotate(&g2d_rot_config_gui); //rotate framebuffer - after rotation vertical lines gone ?
-	g2d_wait();
+	layer_rotate(g2d_rot_config_gui, comp_gui_fb, framebuffer3[0]);
 
 	de_layer_set(framebuffer1[0], framebuffer2[0], framebuffer3[0]);
 
 	//7
 	LCD_bl_open();
+}
+
+/* Layer (console or status bar, landscape cfg.src_fb) to its rotated buffer dst:
+ * over the top cfg.src_h rows of the wallpaper via comp, if wallpaper is on */
+static void layer_rotate(struct g2d_rot_t cfg, void *comp, void *dst)
+{
+	struct g2d_rect_t wall = { wall_fb, cfg.src_w, 0, 0, cfg.src_w, cfg.src_h };
+	struct g2d_rect_t c    = { comp, cfg.src_w, 0, 0, cfg.src_w, cfg.src_h };
+	struct g2d_rect_t src  = { cfg.src_fb, cfg.src_w, 0, 0, cfg.src_w, cfg.src_h };
+
+	if (wall_fb && comp && !g2d_blit(&c, &wall) && !g2d_blend(&c, &src, 0xFF))
+		cfg.src_fb = comp;
+	cfg.dst_fb = dst;
+	g2d_rotate(&cfg);
+	g2d_wait();
 }
 
 uint32_t line_x = 0;
@@ -236,17 +272,15 @@ void display_task_exec(void)
 
 	if (console_changed) {
 		console_changed = 0;
-		fb1 = g2d_rot_config.dst_fb = framebuffer1[back1];
-		g2d_rotate(&g2d_rot_config);
-		g2d_wait();
+		fb1 = framebuffer1[back1];
+		layer_rotate(g2d_rot_config, comp_fb, fb1);
 		back1 = !back1;
 	}
 
 	if (gui_changed) {
 		gui_changed = 0;
-		fb3 = g2d_rot_config_gui.dst_fb = framebuffer3[back3];
-		g2d_rotate(&g2d_rot_config_gui);
-		g2d_wait();
+		fb3 = framebuffer3[back3];
+		layer_rotate(g2d_rot_config_gui, comp_gui_fb, fb3);
 		back3 = !back3;
 	}
 
