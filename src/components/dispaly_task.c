@@ -175,12 +175,19 @@ void display_task_init(void)
     g2d_rot_config.fmt = LAY_FBFMT_ARGB_8888;
 
 #ifdef CONFIG_USE_WALLPAPER
-	/* scale the picture once to console size */
+	/* picture to console size once: centre crop 1:1 if big enough
+	 * (uConsole 1280x720 whole, DevTerm 1280x480 middle), else scaled up */
 	uint32_t cw = g2d_rot_config.src_w, ch = g2d_rot_config.src_h;
 	wall_fb = tlsf_memalign(mem_pool, 64, cw * ch * 4);
 	comp_fb = tlsf_memalign(mem_pool, 64, cw * ch * 4);
 	comp_gui_fb = tlsf_memalign(mem_pool, 64, cw * 20 * 4);
 	struct g2d_rect_t src = { (void *)wallpaper, WALLPAPER_W, 0, 0, WALLPAPER_W, WALLPAPER_H };
+	if (WALLPAPER_W >= cw && WALLPAPER_H >= ch) {
+		src.x = (WALLPAPER_W - cw) / 2;
+		src.y = (WALLPAPER_H - ch) / 2;
+		src.w = cw;
+		src.h = ch;
+	}
 	struct g2d_rect_t dst = { wall_fb, cw, 0, 0, cw, ch };
 	if (!wall_fb || !comp_fb || !comp_gui_fb || g2d_blit(&dst, &src)) {
 		LOG_E("display: wallpaper off");

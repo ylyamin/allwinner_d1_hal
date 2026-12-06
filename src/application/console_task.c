@@ -19,7 +19,7 @@
 #endif
 
 #define BG_COLOR_1 0x0f00004f
-#define FONT_COLOR_1 0xa0ffffff     /* alpha 0xa0: text 63% over wallpaper */
+#define FONT_COLOR_1 0xd0ffc020     /* amber, retro terminal, 82% over wallpaper */
 #define STRING_BUFF_SIZE 3000
 #define NEW_LINE_BUFF_SIZE 300
 #define FB_MULTIPLY 2
@@ -240,7 +240,7 @@ void gui_init(void)
     
     gui_framebuffer =  tlsf_memalign(mem_pool, 16, w * 20 * 4);
     console_fill(gui_framebuffer, 0, 0, w, 20);
-	gr_draw_hline_xyw(gui_framebuffer, w, h, /*x*/ 10, /*y*/ 18, /*ww*/ w - 20, 0xffffffff);
+	gr_draw_hline_xyw(gui_framebuffer, w, h, /*x*/ 10, /*y*/ 18, /*ww*/ w - 20, FONT_COLOR_1);
 
     thermal_init();
 }

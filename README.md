@@ -122,3 +122,5 @@ Datasheets, manuals: [documentation/documentation.md](documentation/documentatio
 - [ClockworkPi forum: R-01 library for small OS](https://forum.clockworkpi.com/t/r-01-library-for-small-os/15602)
 - [Allwinner forum (bbs.aw-ol.com)](https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os)
 - [WhyCan forum](https://whycan.com/t_11784.html)
+
+Wallpaper image: public domain (CC0), see CREDITS.md
