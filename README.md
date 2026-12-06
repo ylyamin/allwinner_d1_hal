@@ -107,20 +107,16 @@ src/
 ## TODO
 - Toolchain: compare alternatives
 - UART: TX by interrupt instead of blocking
+- LCD: double buffered output
+
 - SD: SMHC internal DMA instead of FIFO
-- G2D: more functions, alpha channel, PNG
-- LCD: double buffered output, pipes to display buffers
+- G2D: more functions, alpha channel in DE or G2D, PNG
+- `display_task.c` give framebuffer data to console and gui
 - PWM: LCD backlight
 - Watchdog: `reboot` command
 - USB: EHCI/OHCI auto switch
 - Library `*.a` and external applications
-- FreeRTOS
-
-## Contributing
-Code style and driver template: [CONTRIBUTING.md](CONTRIBUTING.md)
-
-## License
-[GPL-3.0-or-later](LICENSE). Third-party code keeps its own license.
+- FreeRTOS, FAT32, Wi-Fi
 
 ## Articles
 - [ClockworkPi forum: R-01 library for small OS](https://forum.clockworkpi.com/t/r-01-library-for-small-os/15602)
