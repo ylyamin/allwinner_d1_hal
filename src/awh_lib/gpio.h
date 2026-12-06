@@ -57,6 +57,5 @@ void gpio_init(struct gpio_t *tab, size_t count);
 void gpio_set(struct gpio_t *gpio, enum gpio_state_t state);
 enum gpio_state_t gpio_get(struct gpio_t *gpio);
 void gpio_jtag_init(void);
-void gpio_test(void);
 
 #endif

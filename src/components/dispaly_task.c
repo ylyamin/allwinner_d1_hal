@@ -21,9 +21,11 @@ extern uint8_t *gui_framebuffer;
 #ifdef CONFIG_USE_DOOM
 extern uint32_t *doom_framebuffer;
 #endif
-uint8_t *framebuffer1; 
-uint8_t *framebuffer2; 
-uint8_t *framebuffer3; 
+/* Double buffered: G2D draws into back buffer [back], DE shows the other one */
+uint8_t *framebuffer1[2];
+uint8_t *framebuffer2[2];
+uint8_t *framebuffer3[2];
+static int back = 1, doom_back = 1;
 
 struct g2d_rot_t g2d_rot_config;
 struct g2d_rot_t g2d_rot_doom_config;
@@ -73,9 +75,11 @@ void display_task_init(void)
 		},
 	};
 
-    framebuffer1 = tlsf_memalign(mem_pool, 16, timing.lcd_scale_w * timing.lcd_scale_h * 4);
-    framebuffer2 = tlsf_memalign(mem_pool, 16, doom_w * doom_h * 4);
-    framebuffer3 = tlsf_memalign(mem_pool, 16, timing.lcd_scale_h * 20 * 4);
+    for (int i = 0; i < 2; i++) {
+        framebuffer1[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_w * timing.lcd_scale_h * 4);
+        framebuffer2[i] = tlsf_memalign(mem_pool, 16, doom_w * doom_h * 4);
+        framebuffer3[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_h * 20 * 4);
+    }
 
 	struct layer_t layers = {
 		.layer = {
@@ -111,29 +115,29 @@ void display_task_init(void)
 //debug lines in framebuffer1 for pipe 0
 	h = timing.lcd_scale_h;  //1280
  	w = timing.lcd_scale_w;  //480 
-	gr_fill(framebuffer1,w,h, 0xFFFFFFFF);
+	gr_fill(framebuffer1[0],w,h, 0xFFFFFFFF);
 
 #if 1
-	gr_draw_hline_xyw(framebuffer1, w, h, /*x*/ 10,		/*y*/ 10,		/*ww*/ w - 20, LINE_COLOR_1);
-	gr_draw_hline_xyw(framebuffer1, w, h, /*x*/ 10,		/*y*/ h - 10,	/*ww*/ w - 20, LINE_COLOR_1);
-	gr_draw_vline_xyh(framebuffer1, w, h, /*x*/ 10,		/*y*/ 10,		/*hh*/ h - 20, LINE_COLOR_1);
-	gr_draw_vline_xyh(framebuffer1, w, h, /*x*/ w - 10,  /*y*/ 10,		/*hh*/ h - 20, LINE_COLOR_1);
- 	gr_draw_line(framebuffer1,w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
-	gr_draw_line(framebuffer1,w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
+	gr_draw_hline_xyw(framebuffer1[0], w, h, /*x*/ 10,		/*y*/ 10,		/*ww*/ w - 20, LINE_COLOR_1);
+	gr_draw_hline_xyw(framebuffer1[0], w, h, /*x*/ 10,		/*y*/ h - 10,	/*ww*/ w - 20, LINE_COLOR_1);
+	gr_draw_vline_xyh(framebuffer1[0], w, h, /*x*/ 10,		/*y*/ 10,		/*hh*/ h - 20, LINE_COLOR_1);
+	gr_draw_vline_xyh(framebuffer1[0], w, h, /*x*/ w - 10,  /*y*/ 10,		/*hh*/ h - 20, LINE_COLOR_1);
+ 	gr_draw_line(framebuffer1[0],w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
+	gr_draw_line(framebuffer1[0],w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
 #endif
 
 //debug lines in framebuffer3 for pipe 1
 	w = doom_w;
  	h = doom_h;
 
-	gr_fill(framebuffer2,w,h, 0xFF00FF00);
- 	gr_draw_line(framebuffer2,w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
-	gr_draw_line(framebuffer2,w,h, w-1, 0, 0, h-1, LINE_COLOR_1); 
+	gr_fill(framebuffer2[0],w,h, 0xFF00FF00);
+ 	gr_draw_line(framebuffer2[0],w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
+	gr_draw_line(framebuffer2[0],w,h, w-1, 0, 0, h-1, LINE_COLOR_1); 
 
 //debug lines in framebuffer3 for pipe 0
 	h = timing.lcd_scale_h;  //1280
  	w = 20;  //480 
-	gr_fill(framebuffer3, w, h, 0xFFFFFF00);
+	gr_fill(framebuffer3[0], w, h, 0xFFFFFF00);
 
 	//1 pins, backlight stays off until there is a picture
 	LCD_gpio_init();
@@ -154,7 +158,7 @@ void display_task_init(void)
 	g2d_init();
 
     g2d_rot_config.src_fb = console_framebuffer; //framebuffer;
-    g2d_rot_config.dst_fb = framebuffer1;
+    g2d_rot_config.dst_fb = framebuffer1[0];
     g2d_rot_config.src_w = timing.lcd_scale_h;//1280
     g2d_rot_config.src_h = timing.lcd_scale_w;//480
     g2d_rot_config.dst_w = timing.lcd_scale_w;//480
@@ -168,7 +172,7 @@ void display_task_init(void)
 #ifdef CONFIG_USE_DOOM
     g2d_rot_doom_config.src_fb = doom_framebuffer;
 #endif
-    g2d_rot_doom_config.dst_fb = framebuffer2;
+    g2d_rot_doom_config.dst_fb = framebuffer2[0];
     g2d_rot_doom_config.src_w = 320;
     g2d_rot_doom_config.src_h = 200;
     g2d_rot_doom_config.dst_w = 200;
@@ -177,7 +181,7 @@ void display_task_init(void)
     g2d_rot_doom_config.fmt = LAY_FBFMT_ARGB_8888;
 
     g2d_rot_config_gui.src_fb = gui_framebuffer;
-    g2d_rot_config_gui.dst_fb = framebuffer3;
+    g2d_rot_config_gui.dst_fb = framebuffer3[0];
     g2d_rot_config_gui.src_w = timing.lcd_scale_h;//1280
     g2d_rot_config_gui.src_h = 20;//480
     g2d_rot_config_gui.dst_w = 20;//480
@@ -188,7 +192,7 @@ void display_task_init(void)
    	g2d_rotate(&g2d_rot_config_gui); //rotate framebuffer - after rotation vertical lines gone ?
 	g2d_wait();
 
-	de_layer_set(framebuffer1, framebuffer2, framebuffer3);
+	de_layer_set(framebuffer1[0], framebuffer2[0], framebuffer3[0]);
 
 	//7
 	LCD_bl_open();
@@ -210,29 +214,50 @@ void display_task_exec(void)
 	{
 		ms = get_time_ms();
 
-		gr_draw_line(framebuffer1, w, h, line_x, 0, line_x, h-1, 0xFFFFFFFF);	// clean previous
-		gr_draw_line(framebuffer1, w, h, 0, line_y, w-1, line_y, 0xFFFFFFFF);	// clean previous
+		gr_draw_line(framebuffer1[0], w, h, line_x, 0, line_x, h-1, 0xFFFFFFFF);	// clean previous
+		gr_draw_line(framebuffer1[0], w, h, 0, line_y, w-1, line_y, 0xFFFFFFFF);	// clean previous
 
-		gr_draw_line(framebuffer1,w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
-		gr_draw_line(framebuffer1,w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
+		gr_draw_line(framebuffer1[0],w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
+		gr_draw_line(framebuffer1[0],w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
 
 		line_x += w / 20;
 		line_y += h / 20;
 
-		gr_draw_line(framebuffer1, w, h, line_x, 0, line_x, h-1, LINE_COLOR_1);	// draw new
-		gr_draw_line(framebuffer1, w, h, 0, line_y, w-1, line_y, LINE_COLOR_1);	// draw new
+		gr_draw_line(framebuffer1[0], w, h, line_x, 0, line_x, h-1, LINE_COLOR_1);	// draw new
+		gr_draw_line(framebuffer1[0], w, h, 0, line_y, w-1, line_y, LINE_COLOR_1);	// draw new
 
 		if (line_x > w) line_x = 0; 									//reset in the end
 		if (line_y > h) line_y = 0; 									//reset in the end
 	} 
 #endif
- 		g2d_rotate(&g2d_rot_config); //rotate framebuffer
-		g2d_wait();
+	/* last flip not done yet (before vsync): its old buffers may still be on screen */
+	if (de_commit_busy())
+		return;
 
-		g2d_rotate(&g2d_rot_config_gui);
-		g2d_wait();
+	g2d_rot_config.dst_fb = framebuffer1[back];
+	g2d_rotate(&g2d_rot_config);
+	g2d_wait();
 
-		de_commit();
+	g2d_rot_config_gui.dst_fb = framebuffer3[back];
+	g2d_rotate(&g2d_rot_config_gui);
+	g2d_wait();
 
+	de_layer_addr(framebuffer1[back], NULL, framebuffer3[back]);
+	de_commit();
+	back = !back;
+}
 
+/* Doom frame to its back buffer, shown at next vsync */
+void display_doom_frame(void)
+{
+	if (de_commit_wait())
+		LOG_E("de: commit timeout");
+
+	g2d_rot_doom_config.dst_fb = framebuffer2[doom_back];
+	g2d_rotate(&g2d_rot_doom_config);
+	g2d_wait();
+
+	de_layer_addr(NULL, framebuffer2[doom_back], NULL);
+	de_commit();
+	doom_back = !doom_back;
 }

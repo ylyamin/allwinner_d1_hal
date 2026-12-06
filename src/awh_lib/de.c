@@ -207,7 +207,8 @@ void de_commit(void)
 	DE_MUX_GLB->DBUFFER = GLB_DBUFFER_RDY;
 }
 
-static int de_commit_wait(void)
+/* 0: committed registers applied (vsync passed), -1: timeout */
+int de_commit_wait(void)
 {
 	unsigned long t = get_time_ms();
 
@@ -215,6 +216,11 @@ static int de_commit_wait(void)
 		if (get_time_ms() - t > COMMIT_TIMEOUT_MS)
 			return -1;
 	return 0;
+}
+
+int de_commit_busy(void)
+{
+	return DE_MUX_GLB->DBUFFER & GLB_DBUFFER_RDY;
 }
 
 /* GSU1 scales UI layer to pipe 1 size */
@@ -256,9 +262,9 @@ void de_layer_set(void *fb0, void *fb1, void *fb2)
 	if (de_commit_wait())
 		LOG_E("de: commit timeout");
 
-	layers.layer[0].fb[0] = fb0;
-	layers.layer[1].fb[0] = fb1;
-	layers.layer[2].fb[0] = fb2;
+	layers.layer[0].fb = fb0;
+	layers.layer[1].fb = fb1;
+	layers.layer[2].fb = fb2;
 
 	LOG_D("de: set layer, fmt = %d", layers.layer[0].fmt);
 	uint32_t bpp = fmt_to_pitch(layers.layer[0].fmt);
@@ -269,7 +275,7 @@ void de_layer_set(void *fb0, void *fb1, void *fb2)
 		DE_MUX_OVL_V->LAYER[i].MBSIZE = SIZE(layers.layer[l].w, layers.layer[l].h);
 		DE_MUX_OVL_V->LAYER[i].COOR = COORD(layers.layer[l].offset_w, layers.layer[l].offset_h);
 		DE_MUX_OVL_V->LAYER[i].PITCH0 = bpp * layers.layer[l].w;
-		DE_MUX_OVL_V->LAYER[i].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[l].fb[0];
+		DE_MUX_OVL_V->LAYER[i].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[l].fb;
 	}
 	DE_MUX_OVL_V->SIZE = SIZE(layers.layer[0].w, layers.layer[0].h);
 
@@ -278,7 +284,7 @@ void de_layer_set(void *fb0, void *fb1, void *fb2)
 	DE_MUX_OVL_UI1->LAYER[0].MBSIZE = SIZE(layers.layer[1].w, layers.layer[1].h);
 	DE_MUX_OVL_UI1->LAYER[0].COOR = COORD(layers.layer[1].offset_w, layers.layer[1].offset_h);
 	DE_MUX_OVL_UI1->LAYER[0].PITCH = bpp * layers.layer[1].w;
-	DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)(uintptr_t)layers.layer[1].fb[0];
+	DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)(uintptr_t)layers.layer[1].fb;
 	DE_MUX_OVL_UI1->SIZE = SIZE(layers.layer[1].w, layers.layer[1].h);
 
 	de_scaler_set(layers.layer[1].w, layers.layer[1].h, blender.pipe[1].pipe_w, blender.pipe[1].pipe_h);
@@ -297,43 +303,13 @@ uint32_t de_layer_get_w(void)
 	return layers.layer[0].w;
 }
 
-void *de_layer_get_fb(void)
+/* New framebuffer addresses (NULL: keep), shown after de_commit() at next vsync */
+void de_layer_addr(void *fb0, void *fb1, void *fb2)
 {
-	return layers.layer[0].fb[layers.layer[0].fb_idx];
-}
-
-/* Double buffering (fb_dbl): request swap, done at next vblank */
-int de_layer_swap_done(void)
-{
-	return !layers.layer[0].fb_dbl || !layers.layer[0].swap_pending;
-}
-
-void de_layer_swap(void)
-{
-	layers.layer[0].swap_pending = 1;
-}
-
-/* Placeholder for an RTOS semaphore given at vblank */
-void de_layer_register_semaphore(void)
-{
-}
-
-/* Called from TCON vblank interrupt */
-void de_int_vblank(void)
-{
-	int changed = 0;
-
-	for (uint32_t i = 0; i < ARRAY_SIZE(layers.layer); i++) {
-		if (!layers.layer[i].fb_dbl || !layers.layer[i].swap_pending)
-			continue;
-
-		uint32_t idx = layers.layer[i].fb_idx;
-		DE_MUX_OVL_UI1->LAYER[i].TOP_LADD = (uint32_t)(uintptr_t)layers.layer[i].fb[idx];
-		layers.layer[i].fb_idx = !idx;
-		layers.layer[i].swap_pending = 0;
-		changed = 1;
-	}
-
-	if (changed)
-		de_commit();
+	if (fb0)
+		DE_MUX_OVL_V->LAYER[0].TOP_LADD0 = (uint32_t)(uintptr_t)(layers.layer[0].fb = fb0);
+	if (fb1)
+		DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)(uintptr_t)(layers.layer[1].fb = fb1);
+	if (fb2)
+		DE_MUX_OVL_V->LAYER[1].TOP_LADD0 = (uint32_t)(uintptr_t)(layers.layer[2].fb = fb2);
 }

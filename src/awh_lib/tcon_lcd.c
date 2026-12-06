@@ -80,14 +80,13 @@
 
 static uint32_t lcd_type;
 
+/* Only clears flags: buffer flips use DE double buffered registers (de_commit) */
 static void tcon_irq_handler(void)
 {
 	uint32_t gint0 = TCON_LCD0->LCD_GINT0_REG;
 
-	if (gint0 & GINT0_INT_MASK) {
+	if (gint0 & GINT0_INT_MASK)
 		TCON_LCD0->LCD_GINT0_REG = gint0 & ~GINT0_INT_MASK;
-		de_int_vblank();
-	}
 }
 
 /* Frame rate modulation: 6 bit per color panel shows 8 bit image */

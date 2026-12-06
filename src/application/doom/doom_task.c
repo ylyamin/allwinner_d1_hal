@@ -11,6 +11,7 @@
 #include "doomdef.h"
 #include "doomtype.h"
 #include <g2d.h>
+#include <dispaly_task.h>
 #ifdef CONFIG_USE_AUDIO
 #include <audio.h>
 #include "doom_music.h"
@@ -307,9 +308,6 @@ void doom_task_run(void)
         usb_task_exec();
 #endif
         if (doom_task_exec())
-        {
-            g2d_rotate(&g2d_rot_doom_config);
-            g2d_wait();
-        }
+            display_doom_frame();
     }
 }

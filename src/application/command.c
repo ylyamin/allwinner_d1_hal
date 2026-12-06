@@ -28,8 +28,6 @@ commands_t commands[] = {
     {.cmd = "doom",     .hlp = "doom game",     .func = doom_task_run,  },
 #endif
     {.cmd = "fan",      .hlp = "fan on/off",    .func = cmd_fan,        },
-    {.cmd = "gpio",     .hlp = "GPIO port registers", .func = gpio_test, },
-    {.cmd = "uart",     .hlp = "UART settings + characters", .func = uart_test, },
     {.cmd = "timer",    .hlp = "TIMER0 1 kHz interrupts", .func = timer_test, },
     {.cmd = "led",      .hlp = "blink status LED", .func = led_test, },
     {.cmd = "twi",      .hlp = "TWI0 bus scan", .func = twi_test, },

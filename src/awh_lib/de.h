@@ -30,11 +30,7 @@ struct layer_t {
 	uint16_t h;
 	uint32_t offset_w;
 	uint32_t offset_h;
-	void *fb[2];
-	uint32_t fb_idx;
-	uint32_t fb_draw_idx;
-	uint32_t fb_dbl;
-	uint32_t swap_pending;
+	void *fb;
 	uint32_t fmt;
 	uint8_t  alpha;
 	} layer[3];
@@ -43,16 +39,14 @@ struct layer_t {
 void de_config(struct layer_t new_layers, struct blender_t new_blender);
 void de_init(void);
 void de_commit(void);
+int  de_commit_wait(void);              /* 0 / -1 timeout */
+int  de_commit_busy(void);              /* last commit not applied yet */
 uint32_t fmt_to_pitch(uint8_t fmt);
 
 void de_layer_set(void *fb, void *fb1, void *fb2);
 uint32_t de_layer_get_h(void);
 uint32_t de_layer_get_w(void);
-void *de_layer_get_fb(void);
-int de_layer_swap_done(void);
-void de_layer_swap(void);
-void de_layer_register_semaphore(void);
+void de_layer_addr(void *fb0, void *fb1, void *fb2);
 void de_pipe(uint8_t pipe_0_enable, uint8_t pipe_1_enable);
-void de_int_vblank(void);
 
 #endif /* DE_H_ */

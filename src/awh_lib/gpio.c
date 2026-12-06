@@ -64,15 +64,3 @@ void gpio_jtag_init(void)
 	};
 	gpio_init(jtag_gpio, ARRAY_SIZE(jtag_gpio));
 }
-
-/* Console command "gpio": registers of ports PB..PG */
-void gpio_test(void)
-{
-	GPIO_TypeDef *ports[] = { GPIOB, GPIOC, GPIOD, GPIOE, GPIOF, GPIOG };
-
-	for (size_t i = 0; i < ARRAY_SIZE(ports); i++) {
-		GPIO_TypeDef *p = ports[i];
-		LOG_I("P%c CFG %08x %08x %08x %08x DATA %08x PULL %08x %08x", 'B' + (int)i,
-		      p->CFG[0], p->CFG[1], p->CFG[2], p->CFG[3], p->DATA, p->PULL[0], p->PULL[1]);
-	}
-}

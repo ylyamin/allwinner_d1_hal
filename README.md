@@ -8,8 +8,9 @@ Register-level C library, no libc, no dependencies: a small, readable base for y
 
 ## Features
 - LCD graphics: MIPI DSI, LVDS, RGB, with 2D rotation and scaling
+- Double buffered LCD output
 - Framebuffer terminal with console commands
-- USB host: keyboard, mouse, hubs (EHCI USB 2.0 on ClockworkPi, OHCI USB 1.1 on Lichee RV)
+- USB host: keyboard, mouse (EHCI USB2.0/OHCI USB 1.1)
 - Audio codec with DMA, Doom sound and music
 - SD card support
 - DMA, D-cache, timers, thermal sensor
@@ -108,8 +109,6 @@ src/
 Datasheets, manuals: [documentation/documentation.md](documentation/documentation.md)
 
 ## TODO
-- UART: TX by interrupt instead of blocking
-- LCD: double buffered output
 - G2D: more functions ?
 - Alpha channel in DE or G2D ?
 - PNG for pictures or alternatives ?
