@@ -167,23 +167,28 @@ INC_FLAGS += -MMD -MP
 
 # Targets
 
-$(AUTOCONF_H): $(CONFIG_MK)
-	@echo GEN $@
+# Regenerated every run, written only when the config changed:
+# a new config (config.mk or command line) rebuilds all objects
+$(AUTOCONF_H): FORCE
 	$(CMD_PREFIX)mkdir -p $(dir $@)
 	$(CMD_PREFIX)printf '%s\n' '/* Generated from $(CONFIG_MK), do not edit */' \
-		$(foreach v,$(AUTOCONF_DEFS),'#define $(v) 1') > $@
+		$(foreach v,$(AUTOCONF_DEFS),'#define $(v) 1') > $@.tmp
+	$(CMD_PREFIX)if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; echo GEN $@; fi
 
-$(BUILD_DIR)/%.c.o: %.c | $(AUTOCONF_H)
+FORCE:
+.PHONY: FORCE
+
+$(BUILD_DIR)/%.c.o: %.c $(AUTOCONF_H)
 	@echo CC $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
 	$(CMD_PREFIX)$(CC) $(INC_FLAGS) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/%.s.o: %.s | $(AUTOCONF_H)
+$(BUILD_DIR)/%.s.o: %.s $(AUTOCONF_H)
 	@echo AS $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
 	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(AFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/%.S.o: %.S | $(AUTOCONF_H)
+$(BUILD_DIR)/%.S.o: %.S $(AUTOCONF_H)
 	@echo AS $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
 	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(AFLAGS) -c $< -o $@
@@ -212,12 +217,12 @@ BOOT_AFLAGS = $(AFLAGS) -DBOOTLOADER
 BOOT_LFLAGS = $(DEVICE) -Wl,--gc-sections,-Map=$(BUILD_DIR)/$(BOOT_NAME).map,--print-memory-usage,--no-warn-rwx-segments \
               -T $(SRC_DIR)/link_boot.ld -static $(LIBC_LFLAGS)
 
-$(BUILD_DIR)/%.c.boot.o: %.c | $(AUTOCONF_H)
+$(BUILD_DIR)/%.c.boot.o: %.c $(AUTOCONF_H)
 	@echo CC $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
 	$(CMD_PREFIX)$(CC) $(INC_FLAGS) $(BOOT_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/%.s.boot.o: %.s | $(AUTOCONF_H)
+$(BUILD_DIR)/%.s.boot.o: %.s $(AUTOCONF_H)
 	@echo AS $<
 	$(CMD_PREFIX)mkdir -p $(dir $@)
 	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(BOOT_AFLAGS) -c $< -o $@

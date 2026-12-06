@@ -260,21 +260,20 @@ void gui(void)
     num2 = tfp_sprintf(str_out2, "Tem:%2dC Bat:%3d%%", temp, bat);
 #endif
 
-    for(int j = 0; j < num1; j++)
-    {
-        console_render_char(str_out1[j], gui_shift_x, -h_margin, gui_framebuffer);
-        gui_shift_x += ch_size;
-    }
+    /* one line of col_num chars: title left, status right, clipped to the screen
+     * (Sipeed 272 px: 15 chars, status wins over title) */
+    char line[128];
+    int cols = MIN((int)col_num, (int)sizeof(line));
 
-    for(int j = 0; j < col_num - num1 - num2; j++)
-    {
-        console_render_char(' ', gui_shift_x, -h_margin, gui_framebuffer);
-        gui_shift_x += ch_size;
-    }
+    for (int j = 0; j < cols; j++)
+        line[j] = (j < num1) ? str_out1[j] : ' ';
+    for (int j = 0; j < num2; j++)
+        if (cols - num2 + j >= 0)
+            line[cols - num2 + j] = str_out2[j];
 
-    for(int j = 0; j < num2; j++)
+    for (int j = 0; j < cols; j++)
     {
-        console_render_char(str_out2[j], gui_shift_x, -h_margin, gui_framebuffer);
+        console_render_char(line[j], gui_shift_x, -h_margin, gui_framebuffer);
         gui_shift_x += ch_size;
     }
 }

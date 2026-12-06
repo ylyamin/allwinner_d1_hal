@@ -44,6 +44,12 @@ void display_task_init(void)
 	uint32_t scaled_doom_w = timing.lcd_scale_w; //480
 	uint32_t scaled_doom_h = timing.lcd_scale_w * doom_h / doom_w; //768
 
+	/* landscape panel (Sipeed 480x272): fit height instead of width */
+	if (scaled_doom_h > timing.lcd_scale_h) {
+		scaled_doom_h = timing.lcd_scale_h;
+		scaled_doom_w = timing.lcd_scale_h * doom_w / doom_h;
+	}
+
 	struct blender_t blender = {
 		.lcd_w = timing.lcd_w, //600
 		.lcd_h = timing.lcd_h, //1280
