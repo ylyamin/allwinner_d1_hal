@@ -5,7 +5,7 @@ Is minimal bare-metal library could be used to run own OS or whatever. A depende
 Mostly based on @robots [allwinner_t113](https://github.com/robots/allwinner_t113), [p-boot](https://github.com/davidwed/p-boot) and [hftrx_tinyusb](https://github.com/ua1arn/hftrx_tinyusb) projects.
 
 - You can play DOOM on this!
-![Devterm_R01_doom](documentation/Pics/Devterm_R01_doom.jpg)
+<p align="center"><img src="documentation/Pics/Devterm_R01_doom.jpg" alt="Devterm_R01_doom" width="70%"></p>
 - Working graphics with LCD MIPI DSI/LVDS/RGB
 - USB Host with support USB 2.0/1.0 Keyboard, Mouse
 - TWI (I2C) supported AXP228 Power management chip
