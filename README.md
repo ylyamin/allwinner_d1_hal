@@ -119,8 +119,8 @@ Datasheets, manuals: [documentation/documentation.md](documentation/documentatio
 - FreeRTOS, FAT32, Wi-Fi
 
 ## Articles
-- [ClockworkPi forum: R-01 library for small OS](https://forum.clockworkpi.com/t/r-01-library-for-small-os/15602)
+- [ClockworkPi forum: R-01 library for small OS](https://forum.clockworkpi.com/t/running-doom-on-r-01-without-linux)
+- [WhyCan forum](https://whycan.com/t_13243.html)
 - [Allwinner forum (bbs.aw-ol.com)](https://bbs.aw-ol.com/topic/6113/r-01-library-for-small-os)
-- [WhyCan forum](https://whycan.com/t_11784.html)
 
 Wallpaper image: public domain (CC0), see CREDITS.md
