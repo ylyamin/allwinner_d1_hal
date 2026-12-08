@@ -8,21 +8,22 @@
 #include <mipi_dsi.h>
 #include <tlsf.h>
 #include <console_task.h>
+#include <display_task.h>
 #ifdef CONFIG_USE_WALLPAPER
 #include <wallpaper.h>
 #endif
 
 extern tlsf_t mem_pool;
-extern uint8_t *console_framebuffer; 
-extern uint8_t *gui_framebuffer; 
+extern uint8_t *console_framebuffer;
+extern uint8_t *gui_framebuffer;
 #ifdef CONFIG_USE_DOOM
 extern uint32_t *doom_framebuffer;
 #endif
 /* Double buffered: G2D draws into the back buffer, DE shows the other one */
-uint8_t *framebuffer1[2];
-uint8_t *framebuffer2[2];
-uint8_t *framebuffer3[2];
-static int back1 = 1, back3 = 1, doom_back = 1;
+uint8_t *framebuffer0[2];   /* main (console) */
+uint8_t *framebuffer1[2];   /* gui (status bar) */
+uint8_t *framebuffer2[2];   /* doom */
+static int back0 = 1, back1 = 1, doom_back = 1;
 
 /* Wallpaper (CONFIG_USE_WALLPAPER), landscape before rotation: scaled picture
  * (console size) and compose buffers; NULL = off. Status bar is rotated to the
@@ -31,29 +32,30 @@ static uint8_t *wall_fb, *comp_fb, *comp_gui_fb;
 
 static void layer_rotate(struct g2d_rot_t cfg, void *comp, void *dst);
 
-struct g2d_rot_t g2d_rot_config;
-struct g2d_rot_t g2d_rot_doom_config;
+struct g2d_rot_t g2d_rot_config_console;
 struct g2d_rot_t g2d_rot_config_gui;
+struct g2d_rot_t g2d_rot_config_doom;
+
+#define DOOM_W 200      /* Doom 320x200 rotated */
+#define DOOM_H 320
+#define GUI_W  20       /* status bar width (rotated) */
 
 #define BG_COLOR_1 0xff00004f
 #define BG_COLOR_2 0xff004f00
 #define LINE_COLOR_1 0xff4f4f4f
 
-void display_task_init(void)
+/* Buffers, DE blender and layers, G2D rotation of console, Doom, status bar */
+void display_task_configure(void)
 {
-	LOG_D("display_task_init");
 	timing_t timing = LCD_get_param();
 
-	uint32_t w, h;
-	uint32_t doom_w = 200;
-	uint32_t doom_h = 320;
 	uint32_t scaled_doom_w = timing.lcd_scale_w; //480
-	uint32_t scaled_doom_h = timing.lcd_scale_w * doom_h / doom_w; //768
+	uint32_t scaled_doom_h = timing.lcd_scale_w * DOOM_H / DOOM_W; //768
 
 	/* landscape panel (Sipeed 480x272): fit height instead of width */
 	if (scaled_doom_h > timing.lcd_scale_h) {
 		scaled_doom_h = timing.lcd_scale_h;
-		scaled_doom_w = timing.lcd_scale_h * doom_w / doom_h;
+		scaled_doom_w = timing.lcd_scale_h * DOOM_W / DOOM_H;
 	}
 
 	struct blender_t blender = {
@@ -61,7 +63,7 @@ void display_task_init(void)
 		.lcd_h = timing.lcd_h, //1280
 		.lcd_offset_w = (timing.lcd_w - timing.lcd_scale_w)/2, //60
 		.lcd_offset_h = (timing.lcd_h - timing.lcd_scale_h)/2, //0
-		.pipe = { 
+		.pipe = {
 			{ //main screen
 				.pipe_enable = 1,
 				.pipe_w = timing.lcd_scale_w, //480
@@ -80,68 +82,83 @@ void display_task_init(void)
 	};
 
     for (int i = 0; i < 2; i++) {
-        framebuffer1[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_w * timing.lcd_scale_h * 4);
-        framebuffer2[i] = tlsf_memalign(mem_pool, 16, doom_w * doom_h * 4);
-        framebuffer3[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_h * 20 * 4);
+        framebuffer0[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_w * timing.lcd_scale_h * 4);
+        framebuffer1[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_h * GUI_W * 4);
+        framebuffer2[i] = tlsf_memalign(mem_pool, 16, DOOM_W * DOOM_H * 4);
     }
 
 	struct layer_t layers = {
 		.layer = {
 			{ //main screen
+				.fb = framebuffer0[0],
 				.w = timing.lcd_scale_w,
 				.h = timing.lcd_scale_h,
 				.offset_w = 0,
 				.offset_h = 0,
 				.fmt = LAY_FBFMT_ARGB_8888,
 				.alpha = 0xff,
-			},	
-			{ //doom screen
-				.w = doom_w,
-				.h = doom_h,
-				.offset_w = 0,
-				.offset_h = 0,
-				.fmt = LAY_FBFMT_ARGB_8888, //    DE_FORMAT_8bpp_palette_LE = 0x1b,
-				.alpha = 0xff,
-			},	
+			},
 			{ //gui screen
-				.w = 20,
+				.fb = framebuffer1[0],
+				.w = GUI_W,
 				.h = timing.lcd_scale_h,
-				.offset_w = timing.lcd_scale_w - 20,
+				.offset_w = timing.lcd_scale_w - GUI_W,
 				.offset_h = 0,
 				.fmt = LAY_FBFMT_ARGB_8888,
 				.alpha = 0xff,
-			},	
+			},
+			{ //doom screen
+				.fb = framebuffer2[0],
+				.w = DOOM_W,
+				.h = DOOM_H,
+				.offset_w = 0,
+				.offset_h = 0,
+				.fmt = LAY_FBFMT_ARGB_8888,
+				.alpha = 0xff,
+			},
 		}
 	};
 
  	de_config(layers,blender);
 
-//debug lines in framebuffer1 for pipe 0
-	h = timing.lcd_scale_h;  //1280
- 	w = timing.lcd_scale_w;  //480 
-	gr_fill(framebuffer1[0],w,h, 0xFFFFFFFF);
+    g2d_rot_config_console.src_fb = console_framebuffer; //framebuffer;
+    g2d_rot_config_console.dst_fb = framebuffer0[0];
+    g2d_rot_config_console.src_w = timing.lcd_scale_h;//1280
+    g2d_rot_config_console.src_h = timing.lcd_scale_w;//480
+    g2d_rot_config_console.dst_w = timing.lcd_scale_w;//480
+    g2d_rot_config_console.dst_h = timing.lcd_scale_h;//1280
+	g2d_rot_config_console.rot_angle = CW_90;
+    g2d_rot_config_console.fmt = LAY_FBFMT_ARGB_8888;
 
-#if 1
-	gr_draw_hline_xyw(framebuffer1[0], w, h, /*x*/ 10,		/*y*/ 10,		/*ww*/ w - 20, LINE_COLOR_1);
-	gr_draw_hline_xyw(framebuffer1[0], w, h, /*x*/ 10,		/*y*/ h - 10,	/*ww*/ w - 20, LINE_COLOR_1);
-	gr_draw_vline_xyh(framebuffer1[0], w, h, /*x*/ 10,		/*y*/ 10,		/*hh*/ h - 20, LINE_COLOR_1);
-	gr_draw_vline_xyh(framebuffer1[0], w, h, /*x*/ w - 10,  /*y*/ 10,		/*hh*/ h - 20, LINE_COLOR_1);
- 	gr_draw_line(framebuffer1[0],w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
-	gr_draw_line(framebuffer1[0],w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
+    g2d_rot_config_gui.src_fb = gui_framebuffer;
+    g2d_rot_config_gui.dst_fb = framebuffer1[0];
+    g2d_rot_config_gui.src_w = timing.lcd_scale_h;//1280
+    g2d_rot_config_gui.src_h = GUI_W;
+    g2d_rot_config_gui.dst_w = GUI_W;
+    g2d_rot_config_gui.dst_h = timing.lcd_scale_h;//1280
+	g2d_rot_config_gui.rot_angle = CW_90;
+    g2d_rot_config_gui.fmt = LAY_FBFMT_ARGB_8888;
+
+#ifdef CONFIG_USE_DOOM
+    g2d_rot_config_doom.src_fb = doom_framebuffer;
 #endif
+    g2d_rot_config_doom.dst_fb = framebuffer2[0];
+    g2d_rot_config_doom.src_w = DOOM_H;
+    g2d_rot_config_doom.src_h = DOOM_W;
+    g2d_rot_config_doom.dst_w = DOOM_W;
+    g2d_rot_config_doom.dst_h = DOOM_H;
+    g2d_rot_config_doom.rot_angle = CW_90;
+    g2d_rot_config_doom.fmt = LAY_FBFMT_ARGB_8888;
+}
 
-//debug lines in framebuffer3 for pipe 1
-	w = doom_w;
- 	h = doom_h;
+void display_task_init(void)
+{
+	LOG_D("display_task_init");
+	timing_t timing = LCD_get_param();
 
-	gr_fill(framebuffer2[0],w,h, 0xFF00FF00);
- 	gr_draw_line(framebuffer2[0],w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
-	gr_draw_line(framebuffer2[0],w,h, w-1, 0, 0, h-1, LINE_COLOR_1); 
+	display_task_configure();
 
-//debug lines in framebuffer3 for pipe 0
-	h = timing.lcd_scale_h;  //1280
- 	w = 20;  //480 
-	gr_fill(framebuffer3[0], w, h, 0xFFFFFF00);
+	display_test_static();
 
 	//1 pins, backlight stays off until there is a picture
 	LCD_gpio_init();
@@ -158,22 +175,13 @@ void display_task_init(void)
 	//5 panel power, reset and init commands, start of video stream
 	LCD_panel_init();
 
-    g2d_rot_config.src_fb = console_framebuffer; //framebuffer;
-    g2d_rot_config.dst_fb = framebuffer1[0];
-    g2d_rot_config.src_w = timing.lcd_scale_h;//1280
-    g2d_rot_config.src_h = timing.lcd_scale_w;//480
-    g2d_rot_config.dst_w = timing.lcd_scale_w;//480
-    g2d_rot_config.dst_h = timing.lcd_scale_h;//1280
-	g2d_rot_config.rot_angle = CW_90;
-    g2d_rot_config.fmt = LAY_FBFMT_ARGB_8888;
-
 #ifdef CONFIG_USE_WALLPAPER
 	/* picture to console size once: centre crop 1:1 if big enough
 	 * (uConsole 1280x720 whole, DevTerm 1280x480 middle), else scaled up */
-	uint32_t cw = g2d_rot_config.src_w, ch = g2d_rot_config.src_h;
+	uint32_t cw = g2d_rot_config_console.src_w, ch = g2d_rot_config_console.src_h;
 	wall_fb = tlsf_memalign(mem_pool, 64, cw * ch * 4);
 	comp_fb = tlsf_memalign(mem_pool, 64, cw * ch * 4);
-	comp_gui_fb = tlsf_memalign(mem_pool, 64, cw * 20 * 4);
+	comp_gui_fb = tlsf_memalign(mem_pool, 64, cw * GUI_W * 4);
 	struct g2d_rect_t src = { (void *)wallpaper, WALLPAPER_W, 0, 0, WALLPAPER_W, WALLPAPER_H };
 	if (WALLPAPER_W >= cw && WALLPAPER_H >= ch) {
 		src.x = (WALLPAPER_W - cw) / 2;
@@ -187,33 +195,13 @@ void display_task_init(void)
 		wall_fb = NULL;
 	}
 #endif
-	layer_rotate(g2d_rot_config, comp_fb, framebuffer1[0]);
-	
-#ifdef CONFIG_USE_DOOM
-    g2d_rot_doom_config.src_fb = doom_framebuffer;
-#endif
-    g2d_rot_doom_config.dst_fb = framebuffer2[0];
-    g2d_rot_doom_config.src_w = 320;
-    g2d_rot_doom_config.src_h = 200;
-    g2d_rot_doom_config.dst_w = 200;
-    g2d_rot_doom_config.dst_h = 320;
-    g2d_rot_doom_config.rot_angle = CW_90;
-    g2d_rot_doom_config.fmt = LAY_FBFMT_ARGB_8888;
 
-    g2d_rot_config_gui.src_fb = gui_framebuffer;
-    g2d_rot_config_gui.dst_fb = framebuffer3[0];
-    g2d_rot_config_gui.src_w = timing.lcd_scale_h;//1280
-    g2d_rot_config_gui.src_h = 20;//480
-    g2d_rot_config_gui.dst_w = 20;//480
-    g2d_rot_config_gui.dst_h = timing.lcd_scale_h;//1280
-	g2d_rot_config_gui.rot_angle = CW_90;
-    g2d_rot_config_gui.fmt = LAY_FBFMT_ARGB_8888;
+	layer_rotate(g2d_rot_config_console, comp_fb, framebuffer0[0]);
+	layer_rotate(g2d_rot_config_gui, comp_gui_fb, framebuffer1[0]);
 
-	layer_rotate(g2d_rot_config_gui, comp_gui_fb, framebuffer3[0]);
+	de_layer_set();
 
-	de_layer_set(framebuffer1[0], framebuffer2[0], framebuffer3[0]);
-
-	//7
+	//6
 	LCD_bl_open();
 }
 
@@ -232,39 +220,12 @@ static void layer_rotate(struct g2d_rot_t cfg, void *comp, void *dst)
 	g2d_wait();
 }
 
-uint32_t line_x = 0;
-uint32_t line_y = 0;
-unsigned long ms;
-
 void display_task_exec(void)
 {
 #if 0
-	//debug lines in framebuffer for pipe 0
- 	uint32_t h = de_layer_get_h();
-	uint32_t w = de_layer_get_w();
-	timing_t timing = LCD_get_param();
-
-    if (get_time_ms() > ms + 5)
-	{
-		ms = get_time_ms();
-
-		gr_draw_line(framebuffer1[0], w, h, line_x, 0, line_x, h-1, 0xFFFFFFFF);	// clean previous
-		gr_draw_line(framebuffer1[0], w, h, 0, line_y, w-1, line_y, 0xFFFFFFFF);	// clean previous
-
-		gr_draw_line(framebuffer1[0],w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
-		gr_draw_line(framebuffer1[0],w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
-
-		line_x += w / 20;
-		line_y += h / 20;
-
-		gr_draw_line(framebuffer1[0], w, h, line_x, 0, line_x, h-1, LINE_COLOR_1);	// draw new
-		gr_draw_line(framebuffer1[0], w, h, 0, line_y, w-1, line_y, LINE_COLOR_1);	// draw new
-
-		if (line_x > w) line_x = 0; 									//reset in the end
-		if (line_y > h) line_y = 0; 									//reset in the end
-	} 
+	display_test_dynamic();
 #endif
-	void *fb1 = NULL, *fb3 = NULL;
+	void *fb0 = NULL, *fb1 = NULL;
 
 	/* nothing new, or last flip not done yet (old buffers may still be on screen) */
 	if ((!console_changed && !gui_changed) || de_commit_busy())
@@ -272,19 +233,19 @@ void display_task_exec(void)
 
 	if (console_changed) {
 		console_changed = 0;
-		fb1 = framebuffer1[back1];
-		layer_rotate(g2d_rot_config, comp_fb, fb1);
-		back1 = !back1;
+		fb0 = framebuffer0[back0];
+		layer_rotate(g2d_rot_config_console, comp_fb, fb0);
+		back0 = !back0;
 	}
 
 	if (gui_changed) {
 		gui_changed = 0;
-		fb3 = framebuffer3[back3];
-		layer_rotate(g2d_rot_config_gui, comp_gui_fb, fb3);
-		back3 = !back3;
+		fb1 = framebuffer1[back1];
+		layer_rotate(g2d_rot_config_gui, comp_gui_fb, fb1);
+		back1 = !back1;
 	}
 
-	de_layer_addr(fb1, NULL, fb3);
+	de_layer_addr(fb0, fb1, NULL);
 	de_commit();
 }
 
@@ -294,11 +255,83 @@ void display_doom_frame(void)
 	if (de_commit_wait())
 		LOG_E("de: commit timeout");
 
-	g2d_rot_doom_config.dst_fb = framebuffer2[doom_back];
-	g2d_rotate(&g2d_rot_doom_config);
+	g2d_rot_config_doom.dst_fb = framebuffer2[doom_back];
+	g2d_rotate(&g2d_rot_config_doom);
 	g2d_wait();
 
-	de_layer_addr(NULL, framebuffer2[doom_back], NULL);
+	de_layer_addr(NULL, NULL, framebuffer2[doom_back]);
 	de_commit();
 	doom_back = !doom_back;
+}
+
+/* Whole w x h buffer to one colour by G2D */
+static void display_fill(void *fb, uint32_t w, uint32_t h, uint32_t argb)
+{
+	struct g2d_rect_t r = { fb, w, 0, 0, w, h };
+
+	if (g2d_fill(&r, argb))
+		LOG_E("display: fill failed");
+}
+
+/* Test: patterns in the first buffers of all layers, before the first picture */
+void display_test_static(void)
+{
+	timing_t timing = LCD_get_param();
+	uint32_t w, h;
+
+//debug lines in framebuffer0 for pipe 0
+	h = timing.lcd_scale_h;  //1280
+ 	w = timing.lcd_scale_w;  //480
+	display_fill(framebuffer0[0], w, h, 0xFFFFFFFF);
+	gr_draw_hline_xyw(framebuffer0[0], w, h, /*x*/ 10,		/*y*/ 10,		/*ww*/ w - 20, LINE_COLOR_1);
+	gr_draw_hline_xyw(framebuffer0[0], w, h, /*x*/ 10,		/*y*/ h - 10,	/*ww*/ w - 20, LINE_COLOR_1);
+	gr_draw_vline_xyh(framebuffer0[0], w, h, /*x*/ 10,		/*y*/ 10,		/*hh*/ h - 20, LINE_COLOR_1);
+	gr_draw_vline_xyh(framebuffer0[0], w, h, /*x*/ w - 10,  /*y*/ 10,		/*hh*/ h - 20, LINE_COLOR_1);
+ 	gr_draw_line(framebuffer0[0],w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
+	gr_draw_line(framebuffer0[0],w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
+
+//debug lines in framebuffer1 for pipe 0
+	h = timing.lcd_scale_h;  //1280
+ 	w = GUI_W;
+	display_fill(framebuffer1[0], w, h, 0xFFFFFF00);
+
+//debug lines in framebuffer2 for pipe 1
+	w = DOOM_W;
+ 	h = DOOM_H;
+
+	display_fill(framebuffer2[0], w, h, 0xFF00FF00);
+ 	gr_draw_line(framebuffer2[0],w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
+	gr_draw_line(framebuffer2[0],w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
+}
+
+uint32_t line_x = 0;
+uint32_t line_y = 0;
+unsigned long ms;
+
+/* Test: moving lines in the console buffer, call from display_task_exec() */
+void display_test_dynamic(void)
+{
+	//debug lines in framebuffer for pipe 0
+ 	uint32_t h = de_layer_get_h();
+	uint32_t w = de_layer_get_w();
+
+    if (get_time_ms() > ms + 5)
+	{
+		ms = get_time_ms();
+
+		gr_draw_line(framebuffer0[0], w, h, line_x, 0, line_x, h-1, 0xFFFFFFFF);	// clean previous
+		gr_draw_line(framebuffer0[0], w, h, 0, line_y, w-1, line_y, 0xFFFFFFFF);	// clean previous
+
+		gr_draw_line(framebuffer0[0],w,h, 0, 0, w-1, h-1, LINE_COLOR_1);
+		gr_draw_line(framebuffer0[0],w,h, w-1, 0, 0, h-1, LINE_COLOR_1);
+
+		line_x += w / 20;
+		line_y += h / 20;
+
+		gr_draw_line(framebuffer0[0], w, h, line_x, 0, line_x, h-1, LINE_COLOR_1);	// draw new
+		gr_draw_line(framebuffer0[0], w, h, 0, line_y, w-1, line_y, LINE_COLOR_1);	// draw new
+
+		if (line_x > w) line_x = 0; 									//reset in the end
+		if (line_y > h) line_y = 0; 									//reset in the end
+	}
 }

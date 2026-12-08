@@ -25,7 +25,7 @@
 #define FB_MULTIPLY 2
 
 extern tlsf_t mem_pool;
-extern struct g2d_rot_t g2d_rot_config;
+extern struct g2d_rot_t g2d_rot_config_console;
 
 struct fifo_t console_new_line_buf_fifo;
 struct fifo_t console_string_buf_fifo;
@@ -217,7 +217,7 @@ void console_render(void)
         }
 
         if( (shift_y / ch_size) >= row_num ) { //end screen
-            g2d_rot_config.src_fb = (void *)(uintptr_t)console_new_line_buf_read(row_num); // jump to second row addres  
+            g2d_rot_config_console.src_fb = (void *)(uintptr_t)console_new_line_buf_read(row_num); // jump to second row addres  
             if(shift_x == 0) console_clean_row(shift_x, shift_y); //clean previous row
         }
 
@@ -225,7 +225,7 @@ void console_render(void)
             shift_y = (row_num - 1) * ch_size;   
             console_new_line_buf_fifo.write = (row_num);
             if(shift_x == 0) console_clean_row(shift_x, shift_y);
-            g2d_rot_config.src_fb = console_framebuffer; 
+            g2d_rot_config_console.src_fb = console_framebuffer; 
             return;
         }
     } 

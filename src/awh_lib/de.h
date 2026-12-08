@@ -43,10 +43,10 @@ int  de_commit_wait(void);              /* 0 / -1 timeout */
 int  de_commit_busy(void);              /* last commit not applied yet */
 uint32_t fmt_to_pitch(uint8_t fmt);
 
-void de_layer_set(void *fb, void *fb1, void *fb2);
+void de_layer_set(void);
 uint32_t de_layer_get_h(void);
 uint32_t de_layer_get_w(void);
-void de_layer_addr(void *fb0, void *fb1, void *fb2);
+void de_layer_addr(void *fb0, void *fb1, void *fb2);  /* main, gui, doom; NULL: keep */
 void de_pipe(uint8_t pipe_0_enable, uint8_t pipe_1_enable);
 
 #endif /* DE_H_ */

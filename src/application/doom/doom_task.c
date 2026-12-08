@@ -22,7 +22,7 @@ extern struct fifo_t keyboard_fifo;
 extern struct fifo_t joystick_fifo;
 
 extern uint32_t *doom_framebuffer;
-extern struct g2d_rot_t g2d_rot_doom_config;
+extern struct g2d_rot_t g2d_rot_config_doom;
 
 uint8_t doom_inited = 0;
 uint8_t doom_run = 0;
@@ -284,7 +284,7 @@ void doom_task_run(void)
     if(!doom_inited)
     {
         doom_task_init();
-        g2d_rot_doom_config.src_fb = doom_framebuffer;
+        g2d_rot_config_doom.src_fb = doom_framebuffer;
         doom_inited = 1;
     }
     

@@ -257,37 +257,35 @@ static void de_scaler_set(uint32_t src_w, uint32_t src_h, uint32_t dst_w, uint32
  * Layers: 0 video channel layer 0, 2 video channel layer 1,
  *         1 UI channel layer 0 (global alpha, scaled to pipe 1)
  */
-void de_layer_set(void *fb0, void *fb1, void *fb2)
+/* Layer registers from de_config() layers, framebuffers from layer[].fb */
+void de_layer_set(void)
 {
 	if (de_commit_wait())
 		LOG_E("de: commit timeout");
 
-	layers.layer[0].fb = fb0;
-	layers.layer[1].fb = fb1;
-	layers.layer[2].fb = fb2;
-
 	LOG_D("de: set layer, fmt = %d", layers.layer[0].fmt);
 	uint32_t bpp = fmt_to_pitch(layers.layer[0].fmt);
 
+	/* layer 0 main, 1 gui: video channel */
 	for (int i = 0; i < 2; i++) {
-		int l = i ? 2 : 0;
-		DE_MUX_OVL_V->LAYER[i].ATTCTL = LAY_EN | LAY_FBFMT(layers.layer[l].fmt) | LAY_VIDEO_UI_SEL;
-		DE_MUX_OVL_V->LAYER[i].MBSIZE = SIZE(layers.layer[l].w, layers.layer[l].h);
-		DE_MUX_OVL_V->LAYER[i].COOR = COORD(layers.layer[l].offset_w, layers.layer[l].offset_h);
-		DE_MUX_OVL_V->LAYER[i].PITCH0 = bpp * layers.layer[l].w;
-		DE_MUX_OVL_V->LAYER[i].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[l].fb;
+		DE_MUX_OVL_V->LAYER[i].ATTCTL = LAY_EN | LAY_FBFMT(layers.layer[i].fmt) | LAY_VIDEO_UI_SEL;
+		DE_MUX_OVL_V->LAYER[i].MBSIZE = SIZE(layers.layer[i].w, layers.layer[i].h);
+		DE_MUX_OVL_V->LAYER[i].COOR = COORD(layers.layer[i].offset_w, layers.layer[i].offset_h);
+		DE_MUX_OVL_V->LAYER[i].PITCH0 = bpp * layers.layer[i].w;
+		DE_MUX_OVL_V->LAYER[i].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[i].fb;
 	}
 	DE_MUX_OVL_V->SIZE = SIZE(layers.layer[0].w, layers.layer[0].h);
 
-	DE_MUX_OVL_UI1->LAYER[0].ATTCTL = LAY_EN | LAY_ALPHA_GLOBAL | LAY_FBFMT(layers.layer[1].fmt) |
-	                                  LAY_GLBALPHA(layers.layer[1].alpha);
-	DE_MUX_OVL_UI1->LAYER[0].MBSIZE = SIZE(layers.layer[1].w, layers.layer[1].h);
-	DE_MUX_OVL_UI1->LAYER[0].COOR = COORD(layers.layer[1].offset_w, layers.layer[1].offset_h);
-	DE_MUX_OVL_UI1->LAYER[0].PITCH = bpp * layers.layer[1].w;
-	DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)(uintptr_t)layers.layer[1].fb;
-	DE_MUX_OVL_UI1->SIZE = SIZE(layers.layer[1].w, layers.layer[1].h);
+	/* layer 2 doom: UI channel, scaled to pipe 1 */
+	DE_MUX_OVL_UI1->LAYER[0].ATTCTL = LAY_EN | LAY_ALPHA_GLOBAL | LAY_FBFMT(layers.layer[2].fmt) |
+	                                  LAY_GLBALPHA(layers.layer[2].alpha);
+	DE_MUX_OVL_UI1->LAYER[0].MBSIZE = SIZE(layers.layer[2].w, layers.layer[2].h);
+	DE_MUX_OVL_UI1->LAYER[0].COOR = COORD(layers.layer[2].offset_w, layers.layer[2].offset_h);
+	DE_MUX_OVL_UI1->LAYER[0].PITCH = bpp * layers.layer[2].w;
+	DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)(uintptr_t)layers.layer[2].fb;
+	DE_MUX_OVL_UI1->SIZE = SIZE(layers.layer[2].w, layers.layer[2].h);
 
-	de_scaler_set(layers.layer[1].w, layers.layer[1].h, blender.pipe[1].pipe_w, blender.pipe[1].pipe_h);
+	de_scaler_set(layers.layer[2].w, layers.layer[2].h, blender.pipe[1].pipe_w, blender.pipe[1].pipe_h);
 
 	LOG_D("de: commiting");
 	de_commit();
@@ -309,7 +307,7 @@ void de_layer_addr(void *fb0, void *fb1, void *fb2)
 	if (fb0)
 		DE_MUX_OVL_V->LAYER[0].TOP_LADD0 = (uint32_t)(uintptr_t)(layers.layer[0].fb = fb0);
 	if (fb1)
-		DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)(uintptr_t)(layers.layer[1].fb = fb1);
+		DE_MUX_OVL_V->LAYER[1].TOP_LADD0 = (uint32_t)(uintptr_t)(layers.layer[1].fb = fb1);
 	if (fb2)
-		DE_MUX_OVL_V->LAYER[1].TOP_LADD0 = (uint32_t)(uintptr_t)(layers.layer[2].fb = fb2);
+		DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)(uintptr_t)(layers.layer[2].fb = fb2);
 }
