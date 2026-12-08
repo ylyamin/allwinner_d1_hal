@@ -25,7 +25,7 @@ int small_printf(const char *fmt, ...)
 	tfp_format(stdout_putp, stdout_putf, fmt, va); //print to uart
 
 #ifndef BOOTLOADER
-	if(console_task_init_finish()) //print to dispaly
+	if(console_task_init_finish()) //print to display
 	{
 		char str_out[200];
 		int retval = tfp_vsnprintf(str_out, 200, fmt, va2);

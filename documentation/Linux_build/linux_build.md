@@ -100,7 +100,7 @@ Never search or open:
 ## Required Output Format for Baremetal Porting
 What exactly needs to change in the files to have a working project
 - `allwinner_d1_hal/src/drivers/icn9707_480x1280.c`
-- `allwinner_d1_hal/src/components/dispaly_task.c`
+- `allwinner_d1_hal/src/components/display_task.c`
 - `allwinner_d1_hal/src/awh_lib/tcon_lcd_dsi.c`
 - `allwinner_d1_hal/src/awh_lib/mipi_dsi.c`
 ```

@@ -11,7 +11,7 @@
 #include "doomdef.h"
 #include "doomtype.h"
 #include <g2d.h>
-#include <dispaly_task.h>
+#include <display_task.h>
 #ifdef CONFIG_USE_AUDIO
 #include <audio.h>
 #include "doom_music.h"

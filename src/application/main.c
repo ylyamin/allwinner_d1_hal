@@ -4,7 +4,7 @@
 #include <ccu.h>
 #include <led.h>
 #include <usb_task.h>
-#include <dispaly_task.h>
+#include <display_task.h>
 #include <console_task.h>
 #include <command.h>
 #include <doom_task.h>
