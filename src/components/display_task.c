@@ -1,10 +1,9 @@
 #include <platform.h>
-#include <platform.h>
 #include <log.h>
 #include <gr.h>
 #include <de.h>
 #include <g2d.h>
-#include <tcon_lcd.h>
+#include <lcd.h>
 #include <ccu.h>
 #include <mipi_dsi.h>
 #include <tlsf.h>
@@ -12,12 +11,6 @@
 #ifdef CONFIG_USE_WALLPAPER
 #include <wallpaper.h>
 #endif
-
-extern timing_t LCD_get_param(void);
-extern void LCD_gpio_init(void);
-extern void LCD_bl_open(void);
-extern void LCD_bl_close(void);
-extern void LCD_panel_init(void);
 
 extern tlsf_t mem_pool;
 extern uint8_t *console_framebuffer; 

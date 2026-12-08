@@ -11,7 +11,7 @@
 #include <tlsf.h>
 #include <string.h>
 #include <tinyprintf.h>
-#include <tcon_lcd.h>
+#include <lcd.h>
 #include <thermal.h>
 #include <axp228.h>
 #ifdef CONFIG_USE_AUDIO
@@ -26,7 +26,6 @@
 
 extern tlsf_t mem_pool;
 extern struct g2d_rot_t g2d_rot_config;
-extern timing_t LCD_get_param(void);
 
 struct fifo_t console_new_line_buf_fifo;
 struct fifo_t console_string_buf_fifo;

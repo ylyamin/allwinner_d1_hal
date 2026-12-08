@@ -165,6 +165,11 @@ void LCD_bl_close(void)
 	panel_bl_0;
 }
 
+/* lcd.h interface: nothing to set for this panel */
+void LCD_gpio_set(void)
+{
+}
+
 
 //three line 9bit mode
 static void LCD_WRITE_DATA(uint32_t value)

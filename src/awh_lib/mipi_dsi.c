@@ -39,10 +39,9 @@
 #include <stdbool.h>
 #include "sys/types.h"
 #include "mipi_dsi.h"
-#include "tcon_lcd.h"
+#include "lcd.h"
 
 ///////////////
-extern timing_t LCD_get_param(void);
 extern void * memset(void *m, int c, size_t n);
 extern void * memcpy( void *dst0, const void* src0, size_t len0);
 

@@ -150,6 +150,11 @@ void LCD_bl_close(void)
 	panel_bl_0;
 }
 
+/* lcd.h interface: nothing to set for this panel */
+void LCD_gpio_set(void)
+{
+}
+
 void LCD_panel_init(void)
 {
 	LOG_D("=====================LCD_panel_init 3052\n");

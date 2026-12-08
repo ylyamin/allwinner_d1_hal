@@ -13,12 +13,6 @@
 
 #ifndef RGB_TXW686013B0_NV3052C_H_
 #define  RGB_TXW686013B0_NV3052C_H_
-#include "tcon_lcd.h"
-
-timing_t LCD_get_param(void);
-void LCD_gpio_init(void);
-void LCD_bl_open(void);
-void LCD_bl_close(void);
-void LCD_panel_init(void);
+#include "lcd.h"
 
 #endif /* RGB_TXW686013B0_NV3052C_H_ */
