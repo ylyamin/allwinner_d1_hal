@@ -111,12 +111,11 @@ Datasheets, manuals: [documentation/documentation.md](documentation/documentatio
 
 ## TODO
 - SD: SMHC internal DMA instead of FIFO
-- `display_task.c` give framebuffer data to console and gui
 - PWM: LCD backlight
 - Watchdog: `reboot` command
 - USB: EHCI/OHCI auto switch
-- Library `*.a` and external applications
 - FreeRTOS, FAT32, Wi-Fi
+- Library `*.a` and external applications
 
 ## Articles
 - [ClockworkPi forum](https://forum.clockworkpi.com/t/running-doom-on-r-01-without-linux)

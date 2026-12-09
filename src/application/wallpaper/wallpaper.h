@@ -11,10 +11,18 @@
 #define WALLPAPER_H_
 
 #include <stdint.h>
+#include "config.h"
 
 #define WALLPAPER_W     1280
 #define WALLPAPER_H     720
 
 extern const uint32_t wallpaper[WALLPAPER_W * WALLPAPER_H];
+
+/* Picture at console size as display background (needs g2d_init()) */
+#ifdef CONFIG_USE_WALLPAPER
+void wallpaper_init(void);
+#else
+static inline void wallpaper_init(void) {}
+#endif
 
 #endif /* WALLPAPER_H_ */

@@ -7,55 +7,57 @@
 #include <ccu.h>
 #include <mipi_dsi.h>
 #include <tlsf.h>
-#include <console_task.h>
 #include <display_task.h>
-#ifdef CONFIG_USE_WALLPAPER
-#include <wallpaper.h>
-#endif
 
 extern tlsf_t mem_pool;
-extern uint8_t *console_framebuffer;
-extern uint8_t *gui_framebuffer;
-#ifdef CONFIG_USE_DOOM
-extern uint32_t *doom_framebuffer;
-#endif
+/* Sources set by display_set_framebuffer(), landscape before rotation,
+ * changedN: new content to show */
+static void *input_framebuffer0;    /* console (scroll position) */
+static void *input_framebuffer1;    /* statusbar */
+static void *input_framebuffer2;    /* doom */
+static int changed0, changed1;
+
 /* Double buffered: G2D draws into the back buffer, DE shows the other one */
 uint8_t *framebuffer0[2];   /* main (console) */
-uint8_t *framebuffer1[2];   /* gui (status bar) */
+uint8_t *framebuffer1[2];   /* statusbar */
 uint8_t *framebuffer2[2];   /* doom */
-static int back0 = 1, back1 = 1, doom_back = 1;
+static int back0 = 1, back1 = 1, back2 = 1;   /* back buffer index */
 
-/* Wallpaper (CONFIG_USE_WALLPAPER), landscape before rotation: scaled picture
- * (console size) and compose buffers; NULL = off. Status bar is rotated to the
- * right screen edge = top rows of the wallpaper. */
-static uint8_t *wall_fb, *comp_fb, *comp_gui_fb;
+/* Background picture under framebuffer0/1 (e.g. wallpaper), landscape at
+ * framebuffer0 source size, NULL = none; compose buffers: source over background */
+static void *background;
+static void *comp_fb0, *comp_fb1;
 
-static void layer_rotate(struct g2d_rot_t cfg, void *comp, void *dst);
+static void *layer_compose(const struct g2d_rot_t *cfg, void *src, void **comp);
+static void layer_rotate(struct g2d_rot_t cfg, void *src, void *dst);
 
-struct g2d_rot_t g2d_rot_config_console;
-struct g2d_rot_t g2d_rot_config_gui;
-struct g2d_rot_t g2d_rot_config_doom;
+static struct g2d_rot_t g2d_rot_config_framebuffer0;
+static struct g2d_rot_t g2d_rot_config_framebuffer1;
+static struct g2d_rot_t g2d_rot_config_framebuffer2;
 
-#define DOOM_W 200      /* Doom 320x200 rotated */
-#define DOOM_H 320
-#define GUI_W  20       /* status bar width (rotated) */
+/* framebuffer0: panel size; framebuffer1: FRAMEBUFFER1_W x panel height;
+ * framebuffer2: fixed, scaled up by DE */
+#define FRAMEBUFFER1_W  20       /* status bar width (rotated) */
+#define FRAMEBUFFER2_W  200      /* Doom 320x200 rotated */
+#define FRAMEBUFFER2_H  320
 
 #define BG_COLOR_1 0xff00004f
 #define BG_COLOR_2 0xff004f00
 #define LINE_COLOR_1 0xff4f4f4f
 
-/* Buffers, DE blender and layers, G2D rotation of console, Doom, status bar */
-void display_task_configure(void)
+/* Buffers, DE blender and layers, G2D rotation of framebuffer0..2
+ * (console, status bar, Doom) */
+void display_configure(void)
 {
 	timing_t timing = LCD_get_param();
 
-	uint32_t scaled_doom_w = timing.lcd_scale_w; //480
-	uint32_t scaled_doom_h = timing.lcd_scale_w * DOOM_H / DOOM_W; //768
+	uint32_t scaled2_w = timing.lcd_scale_w; //480
+	uint32_t scaled2_h = timing.lcd_scale_w * FRAMEBUFFER2_H / FRAMEBUFFER2_W; //768
 
 	/* landscape panel (Sipeed 480x272): fit height instead of width */
-	if (scaled_doom_h > timing.lcd_scale_h) {
-		scaled_doom_h = timing.lcd_scale_h;
-		scaled_doom_w = timing.lcd_scale_h * DOOM_W / DOOM_H;
+	if (scaled2_h > timing.lcd_scale_h) {
+		scaled2_h = timing.lcd_scale_h;
+		scaled2_w = timing.lcd_scale_h * FRAMEBUFFER2_W / FRAMEBUFFER2_H;
 	}
 
 	struct blender_t blender = {
@@ -73,18 +75,18 @@ void display_task_configure(void)
 			},
 			{ //doom screen
 				.pipe_enable = 0,
-				.pipe_w = scaled_doom_w, //480
-				.pipe_h = scaled_doom_h, //768
-				.pipe_offset_w = (timing.lcd_scale_w - scaled_doom_w) / 2, //0
-				.pipe_offset_h = (timing.lcd_scale_h - scaled_doom_h) / 2, //256
+				.pipe_w = scaled2_w, //480
+				.pipe_h = scaled2_h, //768
+				.pipe_offset_w = (timing.lcd_scale_w - scaled2_w) / 2, //0
+				.pipe_offset_h = (timing.lcd_scale_h - scaled2_h) / 2, //256
 			},
 		},
 	};
 
     for (int i = 0; i < 2; i++) {
         framebuffer0[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_w * timing.lcd_scale_h * 4);
-        framebuffer1[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_h * GUI_W * 4);
-        framebuffer2[i] = tlsf_memalign(mem_pool, 16, DOOM_W * DOOM_H * 4);
+        framebuffer1[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_h * FRAMEBUFFER1_W * 4);
+        framebuffer2[i] = tlsf_memalign(mem_pool, 16, FRAMEBUFFER2_W * FRAMEBUFFER2_H * 4);
     }
 
 	struct layer_t layers = {
@@ -98,19 +100,19 @@ void display_task_configure(void)
 				.fmt = LAY_FBFMT_ARGB_8888,
 				.alpha = 0xff,
 			},
-			{ //gui screen
+			{ //statusbar screen
 				.fb = framebuffer1[0],
-				.w = GUI_W,
+				.w = FRAMEBUFFER1_W,
 				.h = timing.lcd_scale_h,
-				.offset_w = timing.lcd_scale_w - GUI_W,
+				.offset_w = timing.lcd_scale_w - FRAMEBUFFER1_W,
 				.offset_h = 0,
 				.fmt = LAY_FBFMT_ARGB_8888,
 				.alpha = 0xff,
 			},
 			{ //doom screen
 				.fb = framebuffer2[0],
-				.w = DOOM_W,
-				.h = DOOM_H,
+				.w = FRAMEBUFFER2_W,
+				.h = FRAMEBUFFER2_H,
 				.offset_w = 0,
 				.offset_h = 0,
 				.fmt = LAY_FBFMT_ARGB_8888,
@@ -121,34 +123,54 @@ void display_task_configure(void)
 
  	de_config(layers,blender);
 
-    g2d_rot_config_console.src_fb = console_framebuffer; //framebuffer;
-    g2d_rot_config_console.dst_fb = framebuffer0[0];
-    g2d_rot_config_console.src_w = timing.lcd_scale_h;//1280
-    g2d_rot_config_console.src_h = timing.lcd_scale_w;//480
-    g2d_rot_config_console.dst_w = timing.lcd_scale_w;//480
-    g2d_rot_config_console.dst_h = timing.lcd_scale_h;//1280
-	g2d_rot_config_console.rot_angle = CW_90;
-    g2d_rot_config_console.fmt = LAY_FBFMT_ARGB_8888;
+    g2d_rot_config_framebuffer0.dst_fb = framebuffer0[0];
+    g2d_rot_config_framebuffer0.src_w = timing.lcd_scale_h;//1280
+    g2d_rot_config_framebuffer0.src_h = timing.lcd_scale_w;//480
+    g2d_rot_config_framebuffer0.dst_w = timing.lcd_scale_w;//480
+    g2d_rot_config_framebuffer0.dst_h = timing.lcd_scale_h;//1280
+	g2d_rot_config_framebuffer0.rot_angle = CW_90;
+    g2d_rot_config_framebuffer0.fmt = LAY_FBFMT_ARGB_8888;
 
-    g2d_rot_config_gui.src_fb = gui_framebuffer;
-    g2d_rot_config_gui.dst_fb = framebuffer1[0];
-    g2d_rot_config_gui.src_w = timing.lcd_scale_h;//1280
-    g2d_rot_config_gui.src_h = GUI_W;
-    g2d_rot_config_gui.dst_w = GUI_W;
-    g2d_rot_config_gui.dst_h = timing.lcd_scale_h;//1280
-	g2d_rot_config_gui.rot_angle = CW_90;
-    g2d_rot_config_gui.fmt = LAY_FBFMT_ARGB_8888;
+    g2d_rot_config_framebuffer1.dst_fb = framebuffer1[0];
+    g2d_rot_config_framebuffer1.src_w = timing.lcd_scale_h;//1280
+    g2d_rot_config_framebuffer1.src_h = FRAMEBUFFER1_W;
+    g2d_rot_config_framebuffer1.dst_w = FRAMEBUFFER1_W;
+    g2d_rot_config_framebuffer1.dst_h = timing.lcd_scale_h;//1280
+	g2d_rot_config_framebuffer1.rot_angle = CW_90;
+    g2d_rot_config_framebuffer1.fmt = LAY_FBFMT_ARGB_8888;
 
-#ifdef CONFIG_USE_DOOM
-    g2d_rot_config_doom.src_fb = doom_framebuffer;
-#endif
-    g2d_rot_config_doom.dst_fb = framebuffer2[0];
-    g2d_rot_config_doom.src_w = DOOM_H;
-    g2d_rot_config_doom.src_h = DOOM_W;
-    g2d_rot_config_doom.dst_w = DOOM_W;
-    g2d_rot_config_doom.dst_h = DOOM_H;
-    g2d_rot_config_doom.rot_angle = CW_90;
-    g2d_rot_config_doom.fmt = LAY_FBFMT_ARGB_8888;
+    g2d_rot_config_framebuffer2.dst_fb = framebuffer2[0];
+    g2d_rot_config_framebuffer2.src_w = FRAMEBUFFER2_H;
+    g2d_rot_config_framebuffer2.src_h = FRAMEBUFFER2_W;
+    g2d_rot_config_framebuffer2.dst_w = FRAMEBUFFER2_W;
+    g2d_rot_config_framebuffer2.dst_h = FRAMEBUFFER2_H;
+    g2d_rot_config_framebuffer2.rot_angle = CW_90;
+    g2d_rot_config_framebuffer2.fmt = LAY_FBFMT_ARGB_8888;
+}
+
+/* Source buffers (landscape, before rotation), NULL: keep. Non-NULL also means
+ * new content: framebuffer0/1 redrawn by display_task_exec(), framebuffer2 by
+ * display_force_frame(). E.g. console passes its scroll position after printing */
+void display_set_framebuffer(void *fb0, void *fb1, void *fb2)
+{
+	if (fb0) {
+		input_framebuffer0 = fb0;
+		changed0 = 1;
+	}
+	if (fb1) {
+		input_framebuffer1 = fb1;
+		changed1 = 1;
+	}
+	if (fb2)
+		input_framebuffer2 = fb2;
+}
+
+/* Background picture under framebuffer0/1: landscape, framebuffer0 source size
+ * (= console), NULL: none. Any time, also before display_task_init() */
+void display_set_background(void *fb)
+{
+	background = fb;
+	changed0 = changed1 = 1;    /* redraw over the new background */
 }
 
 void display_task_init(void)
@@ -156,7 +178,7 @@ void display_task_init(void)
 	LOG_D("display_task_init");
 	timing_t timing = LCD_get_param();
 
-	display_task_configure();
+	display_configure();
 
 	display_test_static();
 
@@ -175,47 +197,41 @@ void display_task_init(void)
 	//5 panel power, reset and init commands, start of video stream
 	LCD_panel_init();
 
-#ifdef CONFIG_USE_WALLPAPER
-	/* picture to console size once: centre crop 1:1 if big enough
-	 * (uConsole 1280x720 whole, DevTerm 1280x480 middle), else scaled up */
-	uint32_t cw = g2d_rot_config_console.src_w, ch = g2d_rot_config_console.src_h;
-	wall_fb = tlsf_memalign(mem_pool, 64, cw * ch * 4);
-	comp_fb = tlsf_memalign(mem_pool, 64, cw * ch * 4);
-	comp_gui_fb = tlsf_memalign(mem_pool, 64, cw * GUI_W * 4);
-	struct g2d_rect_t src = { (void *)wallpaper, WALLPAPER_W, 0, 0, WALLPAPER_W, WALLPAPER_H };
-	if (WALLPAPER_W >= cw && WALLPAPER_H >= ch) {
-		src.x = (WALLPAPER_W - cw) / 2;
-		src.y = (WALLPAPER_H - ch) / 2;
-		src.w = cw;
-		src.h = ch;
-	}
-	struct g2d_rect_t dst = { wall_fb, cw, 0, 0, cw, ch };
-	if (!wall_fb || !comp_fb || !comp_gui_fb || g2d_blit(&dst, &src)) {
-		LOG_E("display: wallpaper off");
-		wall_fb = NULL;
-	}
-#endif
-
-	layer_rotate(g2d_rot_config_console, comp_fb, framebuffer0[0]);
-	layer_rotate(g2d_rot_config_gui, comp_gui_fb, framebuffer1[0]);
-
+	/* sources are drawn by display_task_exec() once set by display_set_framebuffer(),
+	 * until then the test picture is shown */
 	de_layer_set();
 
 	//6
 	LCD_bl_open();
 }
 
-/* Layer (console or status bar, landscape cfg.src_fb) to its rotated buffer dst:
- * over the top cfg.src_h rows of the wallpaper via comp, if wallpaper is on */
-static void layer_rotate(struct g2d_rot_t cfg, void *comp, void *dst)
+/* Source (cfg size, landscape) over the top cfg->src_h rows of the background
+ * into *comp, one G2D pass. Returns the buffer to rotate: *comp, or src if no
+ * background or failed. Status bar is rotated to the right screen edge = top
+ * rows of the background. */
+static void *layer_compose(const struct g2d_rot_t *cfg, void *src, void **comp)
 {
-	struct g2d_rect_t wall = { wall_fb, cfg.src_w, 0, 0, cfg.src_w, cfg.src_h };
-	struct g2d_rect_t c    = { comp, cfg.src_w, 0, 0, cfg.src_w, cfg.src_h };
-	struct g2d_rect_t src  = { cfg.src_fb, cfg.src_w, 0, 0, cfg.src_w, cfg.src_h };
+	if (!background)
+		return src;
 
-	/* one G2D pass: layer over wallpaper into comp */
-	if (wall_fb && comp && !g2d_blend(&c, &wall, &src, 0xFF))
-		cfg.src_fb = comp;
+	/* compose buffer on first use: display is configured by then */
+	if (!*comp && !(*comp = tlsf_memalign(mem_pool, 64, cfg->src_w * cfg->src_h * 4))) {
+		LOG_E("display: no memory for background");
+		background = NULL;
+		return src;
+	}
+
+	struct g2d_rect_t bg = { background, cfg->src_w, 0, 0, cfg->src_w, cfg->src_h };
+	struct g2d_rect_t fg = { src, cfg->src_w, 0, 0, cfg->src_w, cfg->src_h };
+	struct g2d_rect_t d  = { *comp, cfg->src_w, 0, 0, cfg->src_w, cfg->src_h };
+
+	return g2d_blend(&d, &bg, &fg, 0xFF) ? src : *comp;
+}
+
+/* Source (cfg size, landscape) rotated into dst */
+static void layer_rotate(struct g2d_rot_t cfg, void *src, void *dst)
+{
+	cfg.src_fb = src;
 	cfg.dst_fb = dst;
 	g2d_rotate(&cfg);
 	g2d_wait();
@@ -226,23 +242,25 @@ void display_task_exec(void)
 #if 0
 	display_test_dynamic();
 #endif
-	void *fb0 = NULL, *fb1 = NULL;
+	void *fb0 = NULL, *fb1 = NULL, *src;
 
 	/* nothing new, or last flip not done yet (old buffers may still be on screen) */
-	if ((!console_changed && !gui_changed) || de_commit_busy())
+	if ((!changed0 && !changed1) || de_commit_busy())
 		return;
 
-	if (console_changed) {
-		console_changed = 0;
+	if (changed0) {
+		changed0 = 0;
 		fb0 = framebuffer0[back0];
-		layer_rotate(g2d_rot_config_console, comp_fb, fb0);
+		src = layer_compose(&g2d_rot_config_framebuffer0, input_framebuffer0, &comp_fb0);
+		layer_rotate(g2d_rot_config_framebuffer0, src, fb0);
 		back0 = !back0;
 	}
 
-	if (gui_changed) {
-		gui_changed = 0;
+	if (changed1) {
+		changed1 = 0;
 		fb1 = framebuffer1[back1];
-		layer_rotate(g2d_rot_config_gui, comp_gui_fb, fb1);
+		src = layer_compose(&g2d_rot_config_framebuffer1, input_framebuffer1, &comp_fb1);
+		layer_rotate(g2d_rot_config_framebuffer1, src, fb1);
 		back1 = !back1;
 	}
 
@@ -250,19 +268,21 @@ void display_task_exec(void)
 	de_commit();
 }
 
-/* Doom frame to its back buffer, shown at next vsync */
-void display_doom_frame(void)
+/* Doom layer frame to its back buffer, shown at next vsync. Forced: waits for
+ * the last flip instead of skipping like display_task_exec(), no frame lost */
+void display_force_frame(void)
 {
 	if (de_commit_wait())
 		LOG_E("de: commit timeout");
 
-	g2d_rot_config_doom.dst_fb = framebuffer2[doom_back];
-	g2d_rotate(&g2d_rot_config_doom);
+	g2d_rot_config_framebuffer2.src_fb = input_framebuffer2;
+	g2d_rot_config_framebuffer2.dst_fb = framebuffer2[back2];
+	g2d_rotate(&g2d_rot_config_framebuffer2);
 	g2d_wait();
 
-	de_layer_addr(NULL, NULL, framebuffer2[doom_back]);
+	de_layer_addr(NULL, NULL, framebuffer2[back2]);
 	de_commit();
-	doom_back = !doom_back;
+	back2 = !back2;
 }
 
 /* Whole w x h buffer to one colour by G2D */
@@ -293,12 +313,12 @@ void display_test_static(void)
 
 //debug lines in framebuffer1 for pipe 0
 	h = timing.lcd_scale_h;  //1280
- 	w = GUI_W;
+ 	w = FRAMEBUFFER1_W;
 	display_fill(framebuffer1[0], w, h, 0xFFFFFF00);
 
 //debug lines in framebuffer2 for pipe 1
-	w = DOOM_W;
- 	h = DOOM_H;
+	w = FRAMEBUFFER2_W;
+ 	h = FRAMEBUFFER2_H;
 
 	display_fill(framebuffer2[0], w, h, 0xFF00FF00);
  	gr_draw_line(framebuffer2[0],w,h, 0, 0, w-1, h-1, LINE_COLOR_1);

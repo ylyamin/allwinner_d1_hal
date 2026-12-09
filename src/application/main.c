@@ -10,6 +10,7 @@
 #include <doom_task.h>
 #include <tlsf.h>
 #include <g2d.h>
+#include <wallpaper.h>
 
 extern unsigned char __HeapBase; 
 extern unsigned char __HeapLimit; 
@@ -21,14 +22,15 @@ void main(void)
 	LOG_W("heap: creating mem pool @ %08x size %d\n", &__HeapBase, s);
 	mem_pool = tlsf_create_with_pool((void *)&__HeapBase, s);
 
-    g2d_init();     /* console and gui clear their buffers by G2D */
+    g2d_init();     /* first: console, statusbar, wallpaper draw by G2D */
 
     console_task_init();
     
-    gui_init();
+    statusbar_init();
     
-    // after console_task_init() and gui_init(): it takes addresses of their framebuffers
     display_task_init();
+
+    wallpaper_init();   /* background under console and statusbar */
 
     console_task_inputs_init();
 
@@ -48,7 +50,7 @@ void main(void)
                 
         console_render();    
         
-        gui();
+        statusbar();
         
         console_command_handler(); 
 

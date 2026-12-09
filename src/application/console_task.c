@@ -12,6 +12,7 @@
 #include <string.h>
 #include <tinyprintf.h>
 #include <lcd.h>
+#include <display_task.h>
 #include <thermal.h>
 #include <axp228.h>
 #ifdef CONFIG_USE_AUDIO
@@ -25,7 +26,6 @@
 #define FB_MULTIPLY 2
 
 extern tlsf_t mem_pool;
-extern struct g2d_rot_t g2d_rot_config_console;
 
 struct fifo_t console_new_line_buf_fifo;
 struct fifo_t console_string_buf_fifo;
@@ -33,7 +33,7 @@ uint8_t *console_string_buf;
 uint32_t *console_new_line_buf;
 uint8_t *font_buffer;
 uint8_t *console_framebuffer; 
-uint8_t *gui_framebuffer; 
+uint8_t *statusbar_framebuffer; 
 
 uint16_t ch_size = 16;
 uint32_t w = 0;
@@ -48,11 +48,10 @@ uint32_t row_num_max = 0;
 
 int console_task_init_done = 0;
 
-/* Set when the picture changed: display task rotates only then */
-int console_changed = 1;
-int gui_changed = 1;
+/* Visible window in the 2x tall console buffer (scroll position) */
+static void *console_window;
 
-#define GUI_PERIOD_MS   100     /* status bar refresh, battery read over TWI */
+#define STATUSBAR_PERIOD_MS   100     /* status bar refresh, battery read over TWI */
 
 /* Background fill of a w-wide buffer area by G2D */
 static void console_fill(void *fb, uint32_t x, uint32_t y, uint32_t fw, uint32_t fh)
@@ -78,6 +77,8 @@ void console_task_init(void)
 
     console_framebuffer =  tlsf_memalign(mem_pool, 16, w * h * 4 * FB_MULTIPLY);
     console_fill(console_framebuffer, 0, 0, w, h * FB_MULTIPLY);
+    console_window = console_framebuffer;
+    display_set_framebuffer(console_window, NULL, NULL);
 
     fifo_init(&console_string_buf_fifo, console_string_buf, sizeof(uint8_t), STRING_BUFF_SIZE);
     fifo_init(&console_new_line_buf_fifo, console_new_line_buf, sizeof(uint32_t), NEW_LINE_BUFF_SIZE);
@@ -177,9 +178,11 @@ uint32_t console_new_line_buf_read(int offset)
 
 void console_render(void)
 {
+    if (!fifo_get_available(&console_string_buf_fifo))
+        return;
+
     while(fifo_get_available(&console_string_buf_fifo))
     {
-        console_changed = 1;
         char symbol = console_string_buf_read();
 
         if(symbol > 31 && symbol < 127) { //normal symbol
@@ -217,7 +220,7 @@ void console_render(void)
         }
 
         if( (shift_y / ch_size) >= row_num ) { //end screen
-            g2d_rot_config_console.src_fb = (void *)(uintptr_t)console_new_line_buf_read(row_num); // jump to second row addres  
+            console_window = (void *)(uintptr_t)console_new_line_buf_read(row_num); // jump to second row addres
             if(shift_x == 0) console_clean_row(shift_x, shift_y); //clean previous row
         }
 
@@ -225,32 +228,36 @@ void console_render(void)
             shift_y = (row_num - 1) * ch_size;   
             console_new_line_buf_fifo.write = (row_num);
             if(shift_x == 0) console_clean_row(shift_x, shift_y);
-            g2d_rot_config_console.src_fb = console_framebuffer; 
-            return;
+            console_window = console_framebuffer;
+            break;
         }
-    } 
+    }
+
+    /* new content: display task rotates it to the screen */
+    display_set_framebuffer(console_window, NULL, NULL);
 }
 
-void gui_init(void)
+void statusbar_init(void)
 {
     timing_t timing = LCD_get_param();
     w = timing.lcd_scale_h;
     h = timing.lcd_scale_w;
     
-    gui_framebuffer =  tlsf_memalign(mem_pool, 16, w * 20 * 4);
-    console_fill(gui_framebuffer, 0, 0, w, 20);
-	gr_draw_hline_xyw(gui_framebuffer, w, h, /*x*/ 10, /*y*/ 18, /*ww*/ w - 20, FONT_COLOR_1);
+    statusbar_framebuffer =  tlsf_memalign(mem_pool, 16, w * 20 * 4);
+    console_fill(statusbar_framebuffer, 0, 0, w, 20);
+    display_set_framebuffer(NULL, statusbar_framebuffer, NULL);
+	gr_draw_hline_xyw(statusbar_framebuffer, w, h, /*x*/ 10, /*y*/ 18, /*ww*/ w - 20, FONT_COLOR_1);
 
     thermal_init();
 }
 
-void gui(void)
+void statusbar(void)
 {
     static unsigned long t;
     static char prev[128];
-    uint32_t gui_shift_x = 0;
+    uint32_t statusbar_shift_x = 0;
 
-    if (get_time_ms() - t < GUI_PERIOD_MS)
+    if (get_time_ms() - t < STATUSBAR_PERIOD_MS)
         return;
     t = get_time_ms();
 
@@ -287,13 +294,13 @@ void gui(void)
     if (memcmp(line, prev, cols) == 0)
         return;
     memcpy(prev, line, cols);
-    gui_changed = 1;
 
     for (int j = 0; j < cols; j++)
     {
-        console_render_char(line[j], gui_shift_x, -h_margin, gui_framebuffer);
-        gui_shift_x += ch_size;
+        console_render_char(line[j], statusbar_shift_x, -h_margin, statusbar_framebuffer);
+        statusbar_shift_x += ch_size;
     }
+    display_set_framebuffer(NULL, statusbar_framebuffer, NULL);
 }
 
 //load test

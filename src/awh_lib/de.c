@@ -266,7 +266,7 @@ void de_layer_set(void)
 	LOG_D("de: set layer, fmt = %d", layers.layer[0].fmt);
 	uint32_t bpp = fmt_to_pitch(layers.layer[0].fmt);
 
-	/* layer 0 main, 1 gui: video channel */
+	/* layer 0 main, 1 statusbar: video channel */
 	for (int i = 0; i < 2; i++) {
 		DE_MUX_OVL_V->LAYER[i].ATTCTL = LAY_EN | LAY_FBFMT(layers.layer[i].fmt) | LAY_VIDEO_UI_SEL;
 		DE_MUX_OVL_V->LAYER[i].MBSIZE = SIZE(layers.layer[i].w, layers.layer[i].h);
