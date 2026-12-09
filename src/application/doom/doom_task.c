@@ -308,5 +308,11 @@ void doom_task_run(void)
 #endif
         if (doom_task_exec())
             display_force_frame();
+
+        console_render();    
+        
+        statusbar();
+        
+        display_task_exec();	
     }
 }

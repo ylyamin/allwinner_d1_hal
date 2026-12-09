@@ -30,6 +30,8 @@ static void *comp_fb0, *comp_fb1;
 
 static void *layer_compose(const struct g2d_rot_t *cfg, void *src, void **comp);
 static void layer_rotate(struct g2d_rot_t cfg, void *src, void *dst);
+static void framebuffer0_draw(void *dst);
+static void framebuffer1_draw(void *dst);
 
 static struct g2d_rot_t g2d_rot_config_framebuffer0;
 static struct g2d_rot_t g2d_rot_config_framebuffer1;
@@ -197,8 +199,16 @@ void display_task_init(void)
 	//5 panel power, reset and init commands, start of video stream
 	LCD_panel_init();
 
-	/* sources are drawn by display_task_exec() once set by display_set_framebuffer(),
-	 * until then the test picture is shown */
+	/* first picture of the sources set so far, before backlight on; sources set
+	 * later are drawn by display_task_exec() */
+	if (input_framebuffer0) {
+		framebuffer0_draw(framebuffer0[0]);
+		changed0 = 0;
+	}
+	if (input_framebuffer1) {
+		framebuffer1_draw(framebuffer1[0]);
+		changed1 = 0;
+	}
 	de_layer_set();
 
 	//6
@@ -237,12 +247,27 @@ static void layer_rotate(struct g2d_rot_t cfg, void *src, void *dst)
 	g2d_wait();
 }
 
+/* Source of framebuffer0/1 over the background, rotated into dst */
+static void framebuffer0_draw(void *dst)
+{
+	void *src = layer_compose(&g2d_rot_config_framebuffer0, input_framebuffer0, &comp_fb0);
+
+	layer_rotate(g2d_rot_config_framebuffer0, src, dst);
+}
+
+static void framebuffer1_draw(void *dst)
+{
+	void *src = layer_compose(&g2d_rot_config_framebuffer1, input_framebuffer1, &comp_fb1);
+
+	layer_rotate(g2d_rot_config_framebuffer1, src, dst);
+}
+
 void display_task_exec(void)
 {
 #if 0
 	display_test_dynamic();
 #endif
-	void *fb0 = NULL, *fb1 = NULL, *src;
+	void *fb0 = NULL, *fb1 = NULL;
 
 	/* nothing new, or last flip not done yet (old buffers may still be on screen) */
 	if ((!changed0 && !changed1) || de_commit_busy())
@@ -251,16 +276,14 @@ void display_task_exec(void)
 	if (changed0) {
 		changed0 = 0;
 		fb0 = framebuffer0[back0];
-		src = layer_compose(&g2d_rot_config_framebuffer0, input_framebuffer0, &comp_fb0);
-		layer_rotate(g2d_rot_config_framebuffer0, src, fb0);
+		framebuffer0_draw(fb0);
 		back0 = !back0;
 	}
 
 	if (changed1) {
 		changed1 = 0;
 		fb1 = framebuffer1[back1];
-		src = layer_compose(&g2d_rot_config_framebuffer1, input_framebuffer1, &comp_fb1);
-		layer_rotate(g2d_rot_config_framebuffer1, src, fb1);
+		framebuffer1_draw(fb1);
 		back1 = !back1;
 	}
 

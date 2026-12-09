@@ -13,6 +13,7 @@
 #include <cache.h>
 #include <dmac.h>
 #include <audio.h>
+#include <g2d.h>
 
 extern void main(void);
 
@@ -87,6 +88,8 @@ void board_start(void)
 #endif
 
 	twi_init(TWI0, 400000);
+
+	g2d_init();
 
 #ifdef CONFIG_USE_AUDIO
 	audio_init();

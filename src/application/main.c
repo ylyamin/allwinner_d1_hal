@@ -9,7 +9,6 @@
 #include <command.h>
 #include <doom_task.h>
 #include <tlsf.h>
-#include <g2d.h>
 #include <wallpaper.h>
 
 extern unsigned char __HeapBase; 
@@ -22,15 +21,13 @@ void main(void)
 	LOG_W("heap: creating mem pool @ %08x size %d\n", &__HeapBase, s);
 	mem_pool = tlsf_create_with_pool((void *)&__HeapBase, s);
 
-    g2d_init();     /* first: console, statusbar, wallpaper draw by G2D */
-
     console_task_init();
     
     statusbar_init();
     
-    display_task_init();
-
     wallpaper_init();   /* background under console and statusbar */
+
+    display_task_init();    /* last: first frame already has all layers */
 
     console_task_inputs_init();
 
@@ -47,13 +44,12 @@ void main(void)
 #ifdef CONFIG_USE_USB
         usb_task_exec(); // runs with dcache off, see usb_task.c
 #endif
-                
+        console_command_handler(); 
+
         console_render();    
         
         statusbar();
         
-        console_command_handler(); 
-
         display_task_exec();	
         
 #ifdef CONFIG_USE_DOOM
