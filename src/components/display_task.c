@@ -53,8 +53,11 @@ void display_configure(void)
 {
 	timing_t timing = LCD_get_param();
 
-	uint32_t scaled2_w = timing.lcd_scale_w; //480
-	uint32_t scaled2_h = timing.lcd_scale_w * FRAMEBUFFER2_H / FRAMEBUFFER2_W; //768
+	/* framebuffer2 (Doom) scaled to the width left of framebuffer1 (status bar,
+	 * right edge = top when the device is held), status bar stays visible */
+	uint32_t free_w = timing.lcd_scale_w - FRAMEBUFFER1_W; //450
+	uint32_t scaled2_w = free_w;
+	uint32_t scaled2_h = free_w * FRAMEBUFFER2_H / FRAMEBUFFER2_W; //720
 
 	/* landscape panel (Sipeed 480x272): fit height instead of width */
 	if (scaled2_h > timing.lcd_scale_h) {
@@ -77,10 +80,10 @@ void display_configure(void)
 			},
 			{ //doom screen
 				.pipe_enable = 0,
-				.pipe_w = scaled2_w, //480
-				.pipe_h = scaled2_h, //768
-				.pipe_offset_w = (timing.lcd_scale_w - scaled2_w) / 2, //0
-				.pipe_offset_h = (timing.lcd_scale_h - scaled2_h) / 2, //256
+				.pipe_w = scaled2_w, //450
+				.pipe_h = scaled2_h, //720
+				.pipe_offset_w = (free_w - scaled2_w) / 2, //0
+				.pipe_offset_h = (timing.lcd_scale_h - scaled2_h) / 2, //280
 			},
 		},
 	};
