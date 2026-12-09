@@ -213,7 +213,8 @@ static void layer_rotate(struct g2d_rot_t cfg, void *comp, void *dst)
 	struct g2d_rect_t c    = { comp, cfg.src_w, 0, 0, cfg.src_w, cfg.src_h };
 	struct g2d_rect_t src  = { cfg.src_fb, cfg.src_w, 0, 0, cfg.src_w, cfg.src_h };
 
-	if (wall_fb && comp && !g2d_blit(&c, &wall) && !g2d_blend(&c, &src, 0xFF))
+	/* one G2D pass: layer over wallpaper into comp */
+	if (wall_fb && comp && !g2d_blend(&c, &wall, &src, 0xFF))
 		cfg.src_fb = comp;
 	cfg.dst_fb = dst;
 	g2d_rotate(&cfg);

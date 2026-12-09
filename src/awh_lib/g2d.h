@@ -42,6 +42,8 @@ int  g2d_wait(void);                            /* 0 done / -1 timeout */
 /* Mixer, return when done: 0 / -1 */
 int  g2d_fill(const struct g2d_rect_t *dst, uint32_t argb);
 int  g2d_blit(const struct g2d_rect_t *dst, const struct g2d_rect_t *src);   /* scaled if sizes differ */
-int  g2d_blend(const struct g2d_rect_t *dst, const struct g2d_rect_t *src, uint8_t alpha); /* src over dst, same size */
+/* fg over bg (pixel alpha * alpha) into dst, one pass, same size; dst may be bg */
+int  g2d_blend(const struct g2d_rect_t *dst, const struct g2d_rect_t *bg,
+               const struct g2d_rect_t *fg, uint8_t alpha);
 
 #endif

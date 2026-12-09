@@ -275,16 +275,20 @@ int g2d_blit(const struct g2d_rect_t *dst, const struct g2d_rect_t *src)
 	return mix_run(dst);
 }
 
-int g2d_blend(const struct g2d_rect_t *dst, const struct g2d_rect_t *src, uint8_t alpha)
+/* One pass: bg (pipe 0) and fg (pipe 1) read, result written to dst by WB */
+int g2d_blend(const struct g2d_rect_t *dst, const struct g2d_rect_t *bg,
+              const struct g2d_rect_t *fg, uint8_t alpha)
 {
-	if (rect_bad(dst) || rect_bad(src) || dst->w != src->w || dst->h != src->h)
+	if (rect_bad(dst) || rect_bad(bg) || rect_bad(fg) ||
+	    dst->w != bg->w || dst->h != bg->h || dst->w != fg->w || dst->h != fg->h)
 		return -1;
-	dcache_clean((void *)(uintptr_t)rect_addr(src), rect_bytes(src));
+	dcache_clean((void *)(uintptr_t)rect_addr(bg), rect_bytes(bg));
+	dcache_clean((void *)(uintptr_t)rect_addr(fg), rect_bytes(fg));
 	dcache_flush((void *)(uintptr_t)rect_addr(dst), rect_bytes(dst));
 
 	mix_reset();
-	mix_v0(dst, LAY_EN | LAY_V0_UI_FMT | LAY_FMT(FMT) | LAY_GALPHA(0xFF));
-	mix_ui2(src, LAY_EN | LAY_ALPHA_MIX | LAY_FMT(FMT) | LAY_GALPHA(alpha));
+	mix_v0(bg, LAY_EN | LAY_V0_UI_FMT | LAY_FMT(FMT) | LAY_GALPHA(0xFF));
+	mix_ui2(fg, LAY_EN | LAY_ALPHA_MIX | LAY_FMT(FMT) | LAY_GALPHA(alpha));
 	for (int p = 0; p < 2; p++) {
 		G2D_BLD->BLD_CH_ISIZE[p] = SIZE(dst->w, dst->h);
 		G2D_BLD->BLD_CH_OFFSET[p] = 0;
