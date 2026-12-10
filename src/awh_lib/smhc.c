@@ -61,6 +61,7 @@
 #define R7          R1
 
 #define TIMEOUT_US  500000
+#define XFER_TRIES  3       /* read/write attempts */
 
 static struct gpio_t smhc_gpio[] = {
 	{ .gpio = GPIOF, .pin = BV(6), .mode = GPIO_MODE_INPUT, .pupd = GPIO_PUPD_UP },   /* card detect */
@@ -315,19 +316,22 @@ int smhc_init(void)
 	return SMHC_OK;
 }
 
-/* Read/write, on error retry at 25 MHz */
+/* Read/write, XFER_TRIES attempts: after an error at 50 MHz the next ones at 25 MHz */
 static int smhc_xfer(uint32_t sect, uint32_t blocks, uint8_t *buf, int write)
 {
 	if (card_type == SMHC_CARD_NONE || blocks == 0) return SMHC_ERR;
 	uint32_t addr = (card_type == SMHC_CARD_SDHC) ? sect : sect * SMHC_BLOCK_SIZE;
 	uint32_t idx  = write ? (blocks > 1 ? 25 : 24) : (blocks > 1 ? 18 : 17);
 	uint32_t rt   = write ? R1B : R1;
+	int ret = SMHC_ERR;
 
-	int ret = smhc_cmd(idx, addr, rt, buf, blocks, SMHC_BLOCK_SIZE, write);
-	if (ret != SMHC_OK && card_freq > 25000000) {
-		LOG_W("smhc: CMD%u error at %u Hz, retry at 25 MHz", idx, card_freq);
-		if (smhc_clock_set(25000000) == SMHC_OK)
-			ret = smhc_cmd(idx, addr, rt, buf, blocks, SMHC_BLOCK_SIZE, write);
+	for (int i = 0; i < XFER_TRIES && ret != SMHC_OK; i++) {
+		if (i) {
+			LOG_W("smhc: CMD%u error at %u Hz, retry %d", idx, card_freq, i);
+			if (card_freq > 25000000)
+				smhc_clock_set(25000000);
+		}
+		ret = smhc_cmd(idx, addr, rt, buf, blocks, SMHC_BLOCK_SIZE, write);
 	}
 	return ret;
 }

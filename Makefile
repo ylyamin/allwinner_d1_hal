@@ -173,11 +173,21 @@ $(BUILD_DIR)/%.S.o: %.S $(AUTOCONF_H)
 	$(CMD_PREFIX)mkdir -p $(dir $@)
 	$(CMD_PREFIX)$(AS) $(INC_FLAGS) $(AFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/$(TARGET_NAME).bin: $(OBJS) $(SRC_DIR)/link_app.ld
+HOSTCC        ?= gcc
+MKAPPSUM       = $(BUILD_DIR)/mkappsum
+
+# Host tool: image checksum in the header, checked by the bootloader
+$(MKAPPSUM): $(SRC_DIR)/bootloader/mkappsum.c
+	@echo HOSTCC $@
+	$(CMD_PREFIX)mkdir -p $(dir $@)
+	$(CMD_PREFIX)$(HOSTCC) -O2 -o $@ $<
+
+$(BUILD_DIR)/$(TARGET_NAME).bin: $(OBJS) $(SRC_DIR)/link_app.ld $(MKAPPSUM)
 	@echo CONFIG: $(AUTOCONF_DEFS)
 	@echo LD $(BUILD_DIR)/$(TARGET_NAME).elf
 	$(CMD_PREFIX)${LD} -o $(BUILD_DIR)/$(TARGET_NAME).elf ${LFLAGS} $(OBJS)
 	$(CMD_PREFIX)${OBJCOPY} -O binary -S $(BUILD_DIR)/$(TARGET_NAME).elf $(BUILD_DIR)/$(TARGET_NAME).bin
+	$(CMD_PREFIX)$(MKAPPSUM) $(BUILD_DIR)/$(TARGET_NAME).bin
 
 all: $(BUILD_DIR)/$(TARGET_NAME).bin
 
@@ -185,7 +195,6 @@ all: $(BUILD_DIR)/$(TARGET_NAME).bin
 BOOT_NAME      = allwinner_d1_bootloader
 BOOT_EGON      = $(BUILD_DIR)/$(BOOT_NAME)_egon.bin
 MKSUNXIBOOT    = $(BUILD_DIR)/mksunxiboot
-HOSTCC        ?= gcc
 
 include $(SRC_DIR)/bootloader/Makefile
 

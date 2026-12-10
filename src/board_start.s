@@ -151,11 +151,12 @@ trap_func:
 .section .startup0
 .align 2
 
-/* Image header: jump, magic, image size */
+/* Image header: jump, magic, image size, checksum (set by mkappsum) */
 image_header:
 	j	Reset_Handler
 	.ascii	"AWHL"
 	.4byte	__image_size
+	.4byte	0
 
 Reset_Handler:
 	/* invalidate I/D cache, BTB, BHT */
