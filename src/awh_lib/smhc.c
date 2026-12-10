@@ -1,12 +1,13 @@
 /*
  * File: smhc.c
- * SD card driver, SMHC0
+ * SD card driver, SMHC0. Data by internal DMA (multi-block, DRAM) or CPU FIFO.
  */
 #include <string.h>
 #include "platform.h"
 #include "ccu.h"
 #include "gpio.h"
 #include "log.h"
+#include "cache.h"
 #include "smhc.h"
 
 /* SMHC_CMD */
@@ -45,7 +46,34 @@
 #define CTRL_SOFT_RST      BV(0)
 #define CTRL_FIFO_RST      BV(1)
 #define CTRL_DMA_RST       BV(2)
+#define CTRL_DMA_ENB       BV(5)
 #define CTRL_FIFO_AHB      BV(31)   /* FIFO accessed by CPU */
+
+/* SMHC_IDMAC */
+#define IDMAC_SOFT_RST     BV(0)
+#define IDMAC_FIX_BURST    BV(1)
+#define IDMAC_ON           BV(7)
+
+/* SMHC_IDST / SMHC_IDIE */
+#define IDST_TX            BV(0)
+#define IDST_RX            BV(1)
+#define IDST_ERRORS        (BV(2) | BV(4) | BV(5) | BV(9))  /* bus, descriptor, summary, abnormal */
+
+/* SMHC_FIFOTH: burst 16, RX/TX trigger level 15/240 */
+#define FIFOTH_DMA         ((3U << 28) | (15 << 16) | 240)
+
+/* IDMA descriptor config */
+#define DES_DIC            BV(1)    /* no interrupt on completion */
+#define DES_LAST           BV(2)
+#define DES_FIRST          BV(3)
+#define DES_CHAIN          BV(4)    /* next = next descriptor */
+#define DES_END_RING       BV(5)
+#define DES_OWN            BV(31)   /* owned by DMA */
+
+#define DES_BUF_MAX        4096
+#define DES_NUM            64       /* 256 KB per transfer */
+#define DMA_MAX_BLOCKS     (DES_NUM * DES_BUF_MAX / SMHC_BLOCK_SIZE)
+#define DRAM_BASE          0x40000000UL
 
 /* Response types */
 #define RESP_NONE   0
@@ -160,11 +188,105 @@ static int smhc_fifo_xfer(uint8_t *buf, uint32_t bytes, int write)
 	return SMHC_OK;
 }
 
+/*
+ * Internal DMA (IDMA): chained descriptors, up to DES_BUF_MAX bytes each.
+ * Buffer and descriptor addresses are written >> 2. Used for transfers of
+ * more than one block into DRAM, else the CPU moves data through the FIFO.
+ */
+struct smhc_des {
+	uint32_t config;
+	uint32_t size;
+	uint32_t buf;           /* >> 2 */
+	uint32_t next;          /* >> 2, chain mode */
+};
+
+#ifdef BOOTLOADER
+/* bootloader runs from SRAM, DMA only in DRAM: descriptors at 63 MB, after
+ * all application areas (link_app.ld: up to 62 MB), inside the 64 MB of D1s */
+#define des_table ((struct smhc_des *)0x43F00000UL)
+#else
+static struct smhc_des des_table[DES_NUM] __attribute__((aligned(64)));
+#endif
+
+static int smhc_dma_ok(const uint8_t *buf, uint32_t bytes)
+{
+	return (uintptr_t)buf >= DRAM_BASE && !((uintptr_t)buf & 3) &&
+	       bytes > SMHC_BLOCK_SIZE && bytes <= DES_NUM * DES_BUF_MAX;
+}
+
+static int smhc_wait_clear(volatile uint32_t *reg, uint32_t bits)
+{
+	unsigned long t = get_time_us();
+
+	while (*reg & bits)
+		if (get_time_us() - t > TIMEOUT_US)
+			return SMHC_ERR;
+	return SMHC_OK;
+}
+
+/* Before the command: descriptors, cache, DMA on */
+static int smhc_dma_start(uint8_t *buf, uint32_t bytes, int write)
+{
+	uint32_t n = (bytes + DES_BUF_MAX - 1) / DES_BUF_MAX;
+
+	for (uint32_t i = 0; i < n; i++) {
+		int last = (i == n - 1);
+
+		des_table[i].config = DES_OWN | DES_CHAIN | (i ? 0 : DES_FIRST) |
+		                      (last ? DES_LAST | DES_END_RING : DES_DIC);
+		des_table[i].size = last ? bytes - i * DES_BUF_MAX : DES_BUF_MAX;
+		des_table[i].buf  = (uint32_t)(uintptr_t)(buf + i * DES_BUF_MAX) >> 2;
+		des_table[i].next = last ? 0 : (uint32_t)(uintptr_t)&des_table[i + 1] >> 2;
+	}
+	dcache_clean(des_table, n * sizeof(struct smhc_des));
+	if (write)
+		dcache_clean(buf, bytes);
+	else
+		dcache_flush(buf, bytes);
+
+	SMHC0->SMHC_CTRL = (SMHC0->SMHC_CTRL & ~CTRL_FIFO_AHB) | CTRL_DMA_ENB | CTRL_DMA_RST;
+	if (smhc_wait_clear(&SMHC0->SMHC_CTRL, CTRL_DMA_RST))
+		return SMHC_ERR;
+	SMHC0->SMHC_IDMAC = IDMAC_SOFT_RST;
+	if (smhc_wait_clear(&SMHC0->SMHC_IDMAC, IDMAC_SOFT_RST))
+		return SMHC_ERR;
+	SMHC0->SMHC_IDMAC = IDMAC_FIX_BURST | IDMAC_ON;
+	SMHC0->SMHC_IDIE = write ? IDST_TX : IDST_RX;
+	SMHC0->SMHC_DLBA = (uint32_t)(uintptr_t)des_table >> 2;
+	SMHC0->SMHC_FIFOTH = FIFOTH_DMA;
+	return SMHC_OK;
+}
+
+/* Read: wait until the DMA has written the last data to memory */
+static int smhc_dma_wait_rx(void)
+{
+	unsigned long t = get_time_us();
+	uint32_t st;
+
+	while (!((st = SMHC0->SMHC_IDST) & (IDST_RX | IDST_ERRORS)))
+		if (get_time_us() - t > TIMEOUT_US)
+			return SMHC_ERR;
+	return (st & IDST_ERRORS) ? SMHC_ERR : SMHC_OK;
+}
+
+/* After the transfer: DMA off, FIFO back to the CPU, fresh data for the CPU */
+static void smhc_dma_stop(uint8_t *buf, uint32_t bytes, int write)
+{
+	SMHC0->SMHC_IDST = SMHC0->SMHC_IDST;
+	SMHC0->SMHC_IDIE = 0;
+	SMHC0->SMHC_IDMAC = 0;
+	SMHC0->SMHC_CTRL = (SMHC0->SMHC_CTRL & ~CTRL_DMA_ENB) | CTRL_FIFO_AHB;
+	if (!write)
+		dcache_invalidate(buf, bytes);
+}
+
 /* Send a command, optionally with a data phase of blocks * blk_sz bytes */
 static int smhc_cmd(uint32_t idx, uint32_t arg, uint32_t rtype,
 					uint8_t *data, uint32_t blocks, uint32_t blk_sz, int write)
 {
 	uint32_t c = CMD_START | CMD_WAIT_PRE_OVER | idx;
+	int dma = data && smhc_dma_ok(data, blocks * blk_sz);
+	int ret = SMHC_OK;
 
 	if (idx == 0)               c |= CMD_SEND_INIT_SEQ;
 	if (rtype & (RESP_SHORT | RESP_LONG)) c |= CMD_RESP_RCV;
@@ -181,14 +303,22 @@ static int smhc_cmd(uint32_t idx, uint32_t arg, uint32_t rtype,
 
 	SMHC0->SMHC_RINTSTS = 0xffffffff;
 	SMHC0->SMHC_CMDARG = arg;
-	SMHC0->SMHC_CMD = c;
-
-	int ret = smhc_wait_rint(RINT_CMD_DONE);
+	if (dma)
+		ret = smhc_dma_start(data, blocks * blk_sz, write);
+	if (ret == SMHC_OK) {
+		SMHC0->SMHC_CMD = c;
+		ret = smhc_wait_rint(RINT_CMD_DONE);
+	}
 	if (ret == SMHC_OK && data) {
-		ret = smhc_fifo_xfer(data, blocks * blk_sz, write);
+		if (!dma)
+			ret = smhc_fifo_xfer(data, blocks * blk_sz, write);
 		if (ret == SMHC_OK)
 			ret = smhc_wait_rint(blocks > 1 ? RINT_AUTO_CMD_DONE : RINT_DATA_OVER);
+		if (ret == SMHC_OK && dma && !write)
+			ret = smhc_dma_wait_rx();
 	}
+	if (dma)
+		smhc_dma_stop(data, blocks * blk_sz, write);
 
 	if (ret == SMHC_OK && (rtype & RESP_BUSY)) {
 		unsigned long t = get_time_us();
@@ -317,7 +447,7 @@ int smhc_init(void)
 }
 
 /* Read/write, XFER_TRIES attempts: after an error at 50 MHz the next ones at 25 MHz */
-static int smhc_xfer(uint32_t sect, uint32_t blocks, uint8_t *buf, int write)
+static int smhc_xfer_part(uint32_t sect, uint32_t blocks, uint8_t *buf, int write)
 {
 	if (card_type == SMHC_CARD_NONE || blocks == 0) return SMHC_ERR;
 	uint32_t addr = (card_type == SMHC_CARD_SDHC) ? sect : sect * SMHC_BLOCK_SIZE;
@@ -336,6 +466,23 @@ static int smhc_xfer(uint32_t sect, uint32_t blocks, uint8_t *buf, int write)
 	return ret;
 }
 
+/* In parts of DMA_MAX_BLOCKS: one descriptor table per command */
+static int smhc_xfer(uint32_t sect, uint32_t blocks, uint8_t *buf, int write)
+{
+	if (card_type == SMHC_CARD_NONE || blocks == 0) return SMHC_ERR;
+
+	while (blocks) {
+		uint32_t n = MIN(blocks, (uint32_t)DMA_MAX_BLOCKS);
+
+		if (smhc_xfer_part(sect, n, buf, write) != SMHC_OK)
+			return SMHC_ERR;
+		sect += n;
+		buf += n * SMHC_BLOCK_SIZE;
+		blocks -= n;
+	}
+	return SMHC_OK;
+}
+
 int smhc_read(uint32_t sect, uint32_t blocks, uint8_t *buf)
 {
 	return smhc_xfer(sect, blocks, buf, 0);
@@ -348,9 +495,10 @@ int smhc_write(uint32_t sect, uint32_t blocks, const uint8_t *buf)
 
 size_t smhc_card_get_sectors(void) { return card_sectors; }
 
-/* Console command "sd" */
+/* Console command "sd": 16 blocks by DMA, first block again by FIFO, compare */
 void smhc_test(void)
 {
+	static uint8_t blocks[16 * SMHC_BLOCK_SIZE] __attribute__((aligned(64)));
 	static uint8_t block[SMHC_BLOCK_SIZE] __attribute__((aligned(4)));
 	uint32_t block_num = 100000;
 
@@ -360,12 +508,20 @@ void smhc_test(void)
 	}
 	small_printf("sd: %u sectors (%u MB)\n", card_sectors, card_sectors / 2048);
 
-	if (smhc_read(block_num, 1, block) != SMHC_OK) {
-		small_printf("sd: read sector %u failed\n", block_num);
+	unsigned long t = get_time_us();
+	if (smhc_read(block_num, 16, blocks) != SMHC_OK) {
+		small_printf("sd: DMA read of 16 sectors failed\n");
 		return;
 	}
+	t = get_time_us() - t;
+	if (smhc_read(block_num, 1, block) != SMHC_OK) {
+		small_printf("sd: FIFO read of sector %u failed\n", block_num);
+		return;
+	}
+
 	small_printf("sd: sector %u:", block_num);
 	for (int i = 0; i < 10; i++)
-		small_printf(" %02x", block[i]);
-	small_printf("\n");
+		small_printf(" %02x", blocks[i]);
+	small_printf("\nsd: 8 KB by DMA in %u us, %s\n", (unsigned)t,
+	             memcmp(blocks, block, SMHC_BLOCK_SIZE) ? "MISMATCH with FIFO" : "same as FIFO, ok");
 }

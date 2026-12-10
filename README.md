@@ -110,10 +110,10 @@ src/
 Datasheets, manuals: [documentation/documentation.md](documentation/documentation.md)
 
 ## TODO
-- SD: SMHC internal DMA instead of FIFO
 - PWM: LCD backlight
 - Watchdog: `reboot` command
 - USB: EHCI/OHCI auto switch
+- SPI
 - FreeRTOS, FAT32, Wi-Fi
 - Library `*.a` and external applications
 

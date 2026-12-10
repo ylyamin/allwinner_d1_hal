@@ -6,7 +6,8 @@
 
 #include "config.h"
 
-#ifdef CONFIG_USE_DCACHE
+/* Bootloader runs without D-cache */
+#if defined(CONFIG_USE_DCACHE) && !defined(BOOTLOADER)
 
 void dcache_enable(void);
 
