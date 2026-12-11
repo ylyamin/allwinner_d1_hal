@@ -10,7 +10,7 @@
 
 /* uart_init() also selects the console UART used by the output functions */
 void uart_init(UART_TypeDef *uart, uint32_t baudrate);
-void uart_tx_irq_init(void);         /* after irq_init() */
+void uart_tx_init(void);             /* after irq_init(), dmac_init() */
 void uart_flush(void);               /* back to polling */
 void uart_putchar(char c);
 void uart_puts(const char *s);

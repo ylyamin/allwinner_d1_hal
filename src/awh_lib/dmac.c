@@ -59,6 +59,17 @@ void dmac_irq(int ch, uint32_t flags, dmac_handler_t fn, void *arg)
 	*en |= (flags & 7) << shift;
 }
 
+/* Read and clear IRQ flags of one channel: wait with interrupts off */
+uint32_t dmac_irq_poll(int ch)
+{
+	volatile uint32_t *pend = (ch < 8) ? &DMAC->DMAC_IRQ_PEND_REG0 : &DMAC->DMAC_IRQ_PEND_REG1;
+	int shift = 4 * (ch % 8);
+	uint32_t flags = (*pend >> shift) & 7;
+
+	*pend = flags << shift;
+	return flags;
+}
+
 void dmac_desc_memcpy(struct dmac_desc *d, void *dst, const void *src, uint32_t len)
 {
 	d->cfg  = DMAC_CFG_SRC(DMAC_DRQ_DRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_32) |

@@ -57,6 +57,7 @@ typedef void (*dmac_handler_t)(int ch, uint32_t flags, void *arg);
 
 void dmac_init(void);
 void dmac_irq(int ch, uint32_t flags, dmac_handler_t fn, void *arg);
+uint32_t dmac_irq_poll(int ch);
 void dmac_desc_memcpy(struct dmac_desc *d, void *dst, const void *src, uint32_t len);
 void dmac_start(int ch, struct dmac_desc *desc);
 void dmac_stop(int ch);

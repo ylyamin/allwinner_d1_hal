@@ -19,9 +19,9 @@ int main(void)
     
     statusbar_init();
     
-    wallpaper_init();   /* background under console and statusbar */
+    wallpaper_init();
 
-    display_task_init();    /* last: first frame already has all layers */
+    display_task_init(); 
 
     console_task_inputs_init();
 
@@ -36,7 +36,7 @@ int main(void)
     while(1)
     {
 #ifdef CONFIG_USE_USB
-        usb_task_exec(); // runs with dcache off, see usb_task.c
+        usb_task_exec();
 #endif
         console_command_handler(); 
 

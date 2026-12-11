@@ -67,7 +67,6 @@ void board_start(void)
 /* Bootloader: only ccu, uart, logo */
 #ifndef BOOTLOADER
 	irq_init();
-	uart_tx_irq_init();
 
 #ifdef CONFIG_USE_PMP
 	csr_write_pmpaddr0((0x40000000 >> 2) | 0b011111111111111111);  //1M
@@ -86,6 +85,8 @@ void board_start(void)
 #ifdef CONFIG_USE_DMAC
 	dmac_init();
 #endif
+
+	uart_tx_init();     /* TX buffered: after irq and DMA init */
 
 	twi_init(TWI0, 400000);
 
