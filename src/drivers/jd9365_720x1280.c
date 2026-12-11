@@ -7,6 +7,7 @@
  * (clockworkpi/uConsole Code/patch/r01/20230614/r01_v1.01_230614.patch).
  */
 #include "jd9365_720x1280.h"
+#include "ocp8178.h"
 #include "gpio.h"
 #include "ccu.h"
 #include "log.h"
@@ -340,12 +341,22 @@ void LCD_gpio_set(void)
 
 void LCD_bl_open(void)
 {
-	panel_bl_1;
+	ocp8178_on();
 }
 
 void LCD_bl_close(void)
 {
-	panel_bl_0;
+	ocp8178_off();
+}
+
+void LCD_bl_set(int percent)
+{
+	ocp8178_set(percent);
+}
+
+int LCD_bl_get(void)
+{
+	return ocp8178_get();
 }
 
 /*

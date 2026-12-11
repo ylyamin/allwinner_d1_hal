@@ -9,6 +9,7 @@
 #include <timer.h>
 #include <led.h>
 #include <twi.h>
+#include <watchdog.h>
 #ifdef CONFIG_USE_SMHC
 #include <smhc.h>
 #endif
@@ -20,6 +21,7 @@ void cmd_help(void);
 extern void logo(void);
 extern void doom_task_run(void);
 void cmd_fan(void);
+void cmd_reset(void);
 
 commands_t commands[] = {
     {.cmd = "help",     .hlp = "show commands", .func = cmd_help,       },
@@ -28,6 +30,7 @@ commands_t commands[] = {
     {.cmd = "doom",     .hlp = "doom game",     .func = doom_task_run,  },
 #endif
     {.cmd = "fan",      .hlp = "fan on/off",    .func = cmd_fan,        },
+    {.cmd = "reset",    .hlp = "system reset",  .func = cmd_reset,      },
     {.cmd = "timer",    .hlp = "TIMER0 1 kHz interrupts", .func = timer_test, },
     {.cmd = "led",      .hlp = "blink status LED", .func = led_test, },
     {.cmd = "twi",      .hlp = "TWI0 bus scan", .func = twi_test, },
@@ -51,6 +54,14 @@ void run_command(const char *str)
     for(int i = 0; str[i]; i++)
         keyboard_write(str[i]);
     keyboard_write('\r');
+}
+
+/* Whole system reset, UART output sent before */
+void cmd_reset(void)
+{
+    small_printf("reset\n");
+    uart_flush();
+    watchdog_reset();
 }
 
 void cmd_fan(void)

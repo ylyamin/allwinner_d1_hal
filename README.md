@@ -14,7 +14,7 @@ Register-level C library, no libc, no dependencies: a small, readable base for y
 - Audio codec with DMA, Doom sound and music
 - SD card support
 - DMA, D-cache, timers, thermal sensor
-- UART, GPIO, I2C, AXP228 power management
+- UART, GPIO, PWM, I2C, AXP228 PMIC
 - Own lightweight bootloader
 
 ## Tested hardware
@@ -110,8 +110,6 @@ src/
 Datasheets, manuals: [documentation/documentation.md](documentation/documentation.md)
 
 ## TODO
-- PWM: LCD backlight
-- Watchdog: `reboot` command
 - USB: EHCI/OHCI auto switch
 - SPI
 - FreeRTOS, FAT32, Wi-Fi

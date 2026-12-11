@@ -15,5 +15,7 @@ void LCD_gpio_set(void);        /* MIPI: data pin group high, others: empty */
 void LCD_panel_init(void);      /* power, reset, init commands */
 void LCD_bl_open(void);
 void LCD_bl_close(void);
+void LCD_bl_set(int percent);    /* brightness 0..100, on/off only if no dimming */
+int  LCD_bl_get(void);
 
 #endif /* LCD_H_ */

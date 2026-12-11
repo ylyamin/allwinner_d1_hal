@@ -13,11 +13,13 @@ SRC +=	$(SRC_DIR)/awh_lib/g2d.c
 SRC +=	$(SRC_DIR)/awh_lib/log.c
 SRC +=	$(SRC_DIR)/awh_lib/thermal.c
 SRC +=	$(SRC_DIR)/awh_lib/timer.c
+SRC +=	$(SRC_DIR)/awh_lib/pwm.c
 
 SRC-$(CONFIG_LCD_MIPI) +=	$(SRC_DIR)/awh_lib/mipi_dsi.c
 SRC +=	$(SRC_DIR)/awh_lib/tcon_lcd.c
 
 SRC +=	$(SRC_DIR)/awh_lib/twi.c
+SRC +=	$(SRC_DIR)/awh_lib/watchdog.c
 SRC +=	$(SRC_DIR)/awh_lib/uart.c
 SRC-$(CONFIG_USE_USB) +=	$(SRC_DIR)/awh_lib/usb.c
 

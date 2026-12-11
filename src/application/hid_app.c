@@ -28,6 +28,7 @@
 #include <uart.h>
 #include <log.h>
 #include <console_task.h>
+#include <lcd.h>
 #ifdef CONFIG_USE_AUDIO
 #include <audio.h>
 #endif
@@ -165,6 +166,18 @@ static void process_kbd_report(hid_keyboard_report_t const *report)
       }else
       {
         // not existed in previous report means the current key is pressed
+
+        /* '-' / '=' (DevTerm: F11 / F12 without Fn), also F11 / F12:
+         * LCD brightness down / up by 10 %, at least 10 %; not typed */
+        uint8_t key = report->keycode[i];
+        if (key == HID_KEY_MINUS || key == HID_KEY_EQUAL ||
+            key == HID_KEY_F11 || key == HID_KEY_F12)
+        {
+          int step = (key == HID_KEY_EQUAL || key == HID_KEY_F12) ? 10 : -10;
+          LCD_bl_set(MAX(10, LCD_bl_get() + step));
+          continue;
+        }
+
         bool const is_shift = report->modifier & (KEYBOARD_MODIFIER_LEFTSHIFT | KEYBOARD_MODIFIER_RIGHTSHIFT);
         uint8_t ch = keycode2ascii[report->keycode[i]][is_shift ? 1 : 0];
 

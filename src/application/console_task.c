@@ -274,9 +274,10 @@ void statusbar(void)
 
     num1 = tfp_sprintf(str_out1, "AWH Terminal");
 #ifdef CONFIG_USE_AUDIO
-    num2 = tfp_sprintf(str_out2, "Vol:%3d%% Tem:%2dC Bat:%3d%%", audio_volume_get(), temp, bat);
+    num2 = tfp_sprintf(str_out2, "Vol:%3d%% BL:%3d%% Tem:%2dC Bat:%3d%%",
+                       audio_volume_get(), LCD_bl_get(), temp, bat);
 #else
-    num2 = tfp_sprintf(str_out2, "Tem:%2dC Bat:%3d%%", temp, bat);
+    num2 = tfp_sprintf(str_out2, "BL:%3d%% Tem:%2dC Bat:%3d%%", LCD_bl_get(), temp, bat);
 #endif
 
     /* one line of col_num chars: title left, status right, clipped to the screen

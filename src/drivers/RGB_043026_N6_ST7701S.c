@@ -165,6 +165,23 @@ void LCD_bl_close(void)
 	panel_bl_0;
 }
 
+/* lcd.h interface: backlight only on/off */
+static int bl_level = 100;
+
+void LCD_bl_set(int percent)
+{
+	bl_level = percent > 0 ? 100 : 0;
+	if (bl_level)
+		panel_bl_1;
+	else
+		panel_bl_0;
+}
+
+int LCD_bl_get(void)
+{
+	return bl_level;
+}
+
 /* lcd.h interface: nothing to set for this panel */
 void LCD_gpio_set(void)
 {

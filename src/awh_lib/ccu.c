@@ -146,6 +146,12 @@ void ccu_twi_enable(TWI_TypeDef *twi)
 	}
 }
 
+void ccu_pwm_enable(void)
+{
+	CCU->PWM_BGR_REG |= BV(16);	// deassert reset
+	CCU->PWM_BGR_REG |= BV(0);	// enable clock
+}
+
 void ccu_ths_enable(void)
 {
 	CCU->THS_BGR_REG |= BV(16);	// deassert reset
