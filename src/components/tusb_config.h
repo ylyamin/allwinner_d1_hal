@@ -30,15 +30,9 @@
 // HOST CONFIGURATION
 //--------------------------------------------------------------------
 
-#if defined(CONFIG_PLATFORM_DEVTERM) || defined(CONFIG_PLATFORM_UCONSOLE)
-
+/* Both: EHCI for high speed, OHCI for full/low speed, switched in usb.c */
 #define TUP_USBIP_EHCI 1
-
-#elif defined(CONFIG_PLATFORM_SIPEED)
-
 #define TUP_USBIP_OHCI 1
-
-#endif
 
 #define LPC_USB_BASE  (0x04200000+0x400)
 

@@ -88,7 +88,7 @@ Start a GDB session:
 make debug
 ```
 
-Equipment used: FTDI 2248-C USB/UART adapter, Sipeed RV-Debugger Plus, MicroSD sniffer, USB hub.
+Equipment used: FTDI 232R, USB/UART adapter, Sipeed RV-Debugger Plus, MicroSD sniffer, USB hub.
 - [UART wiring](documentation/Pics/Devterm_R01_uart.jpg)
 - [Debugger wiring](documentation/Pics/Devterm_R01_assembly.jpg)
 
@@ -110,7 +110,6 @@ src/
 Datasheets, manuals: [documentation/documentation.md](documentation/documentation.md)
 
 ## TODO
-- USB: EHCI/OHCI auto switch
 - FreeRTOS, FAT32, Wi-Fi
 - Library `*.a` and external applications
 

@@ -8,6 +8,7 @@ SRC-$(CONFIG_USE_USB) +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src/host/usbh.c
 SRC-$(CONFIG_USE_USB) +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src/common/tusb_fifo.c
 SRC-$(CONFIG_USE_USB) +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src/portable/ehci/ehci.c
 SRC-$(CONFIG_USE_USB) +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src/portable/ohci/ohci.c
+SRC-$(CONFIG_USE_USB) +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src/portable/ehci/ehci_companion.c
 
 SRC-$(CONFIG_USE_DOOM) +=	$(SRC_DIR)/external/puredoom/src/DOOM/DOOM.c
 SRC-$(CONFIG_USE_DOOM) +=	$(SRC_DIR)/external/puredoom/src/DOOM/am_map.c
