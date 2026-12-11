@@ -10,6 +10,7 @@ SRC +=	$(SRC_DIR)/awh_lib/led.c
 SRC-$(CONFIG_USE_SMHC) +=	$(SRC_DIR)/awh_lib/smhc.c
 SRC +=	$(SRC_DIR)/awh_lib/fifo.c
 SRC +=	$(SRC_DIR)/awh_lib/g2d.c
+SRC +=	$(SRC_DIR)/awh_lib/heap.c
 SRC +=	$(SRC_DIR)/awh_lib/log.c
 SRC +=	$(SRC_DIR)/awh_lib/thermal.c
 SRC +=	$(SRC_DIR)/awh_lib/timer.c

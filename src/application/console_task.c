@@ -8,7 +8,7 @@
 #include <g2d.h>
 #include <font8x8_basic.h>
 #include <font16x16.h>
-#include <tlsf.h>
+#include <stdlib.h>
 #include <string.h>
 #include <tinyprintf.h>
 #include <lcd.h>
@@ -25,7 +25,6 @@
 #define NEW_LINE_BUFF_SIZE 300
 #define FB_MULTIPLY 2
 
-extern tlsf_t mem_pool;
 
 struct fifo_t console_new_line_buf_fifo;
 struct fifo_t console_string_buf_fifo;
@@ -72,10 +71,10 @@ void console_task_init(void)
     row_num = (h - h_margin) / ch_size; // margin only top
     row_num_max = row_num * FB_MULTIPLY;
 
-    console_string_buf =  tlsf_malloc(mem_pool, STRING_BUFF_SIZE);
-    console_new_line_buf =  tlsf_malloc(mem_pool, NEW_LINE_BUFF_SIZE * sizeof(uint32_t));
+    console_string_buf =  malloc(STRING_BUFF_SIZE);
+    console_new_line_buf =  malloc(NEW_LINE_BUFF_SIZE * sizeof(uint32_t));
 
-    console_framebuffer =  tlsf_memalign(mem_pool, 16, w * h * 4 * FB_MULTIPLY);
+    console_framebuffer =  aligned_alloc(16, w * h * 4 * FB_MULTIPLY);
     console_fill(console_framebuffer, 0, 0, w, h * FB_MULTIPLY);
     console_window = console_framebuffer;
     display_set_framebuffer(console_window, NULL, NULL);
@@ -95,7 +94,7 @@ int console_task_init_finish(void)
 
 void console_render_font_buffer(void)
 {
-    font_buffer = tlsf_memalign(mem_pool, 16, ch_size * ch_size * 4 * 128);
+    font_buffer = aligned_alloc(16, ch_size * ch_size * 4 * 128);
 
     for (int i = 0; i < 128; i++)
     {        
@@ -243,7 +242,7 @@ void statusbar_init(void)
     w = timing.lcd_scale_h;
     h = timing.lcd_scale_w;
     
-    statusbar_framebuffer =  tlsf_memalign(mem_pool, 16, w * 20 * 4);
+    statusbar_framebuffer =  aligned_alloc(16, w * 20 * 4);
     console_fill(statusbar_framebuffer, 0, 0, w, 20);
     display_set_framebuffer(NULL, statusbar_framebuffer, NULL);
 	gr_draw_hline_xyw(statusbar_framebuffer, w, h, /*x*/ 10, /*y*/ 18, /*ww*/ w - 20, FONT_COLOR_1);

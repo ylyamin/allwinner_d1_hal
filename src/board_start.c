@@ -15,7 +15,7 @@
 #include <audio.h>
 #include <g2d.h>
 
-extern void main(void);
+extern int main(void);
 
 void logo(void)
 {

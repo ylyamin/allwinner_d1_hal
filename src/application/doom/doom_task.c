@@ -1,6 +1,6 @@
 #include <platform.h>
 #include <log.h>
-#include <tlsf.h>
+#include <stdlib.h>
 #include <string.h>
 #include <ccu.h>
 #include <de.h>
@@ -17,7 +17,6 @@
 #include "doom_music.h"
 #endif
 
-extern tlsf_t mem_pool;
 extern struct fifo_t keyboard_fifo;
 extern struct fifo_t joystick_fifo;
 
@@ -33,11 +32,11 @@ void doom_print_fnc(const char* fmt)
 
 void* doom_malloc_fnc(int size) 
 {
-    return tlsf_memalign(mem_pool, 16, size);
+    return aligned_alloc(16, size);
 }
 void doom_free_fnc(void* ptr) 
 {
-	tlsf_free(mem_pool, ptr);
+	free(ptr);
 }
 
 extern const unsigned char doom1_wad[];

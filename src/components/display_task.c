@@ -6,10 +6,9 @@
 #include <lcd.h>
 #include <ccu.h>
 #include <mipi_dsi.h>
-#include <tlsf.h>
+#include <stdlib.h>
 #include <display_task.h>
 
-extern tlsf_t mem_pool;
 /* Sources set by display_set_framebuffer(), landscape before rotation,
  * changedN: new content to show */
 static void *input_framebuffer0;    /* console (scroll position) */
@@ -89,9 +88,9 @@ void display_configure(void)
 	};
 
     for (int i = 0; i < 2; i++) {
-        framebuffer0[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_w * timing.lcd_scale_h * 4);
-        framebuffer1[i] = tlsf_memalign(mem_pool, 16, timing.lcd_scale_h * FRAMEBUFFER1_W * 4);
-        framebuffer2[i] = tlsf_memalign(mem_pool, 16, FRAMEBUFFER2_W * FRAMEBUFFER2_H * 4);
+        framebuffer0[i] = aligned_alloc(16, timing.lcd_scale_w * timing.lcd_scale_h * 4);
+        framebuffer1[i] = aligned_alloc(16, timing.lcd_scale_h * FRAMEBUFFER1_W * 4);
+        framebuffer2[i] = aligned_alloc(16, FRAMEBUFFER2_W * FRAMEBUFFER2_H * 4);
     }
 
 	struct layer_t layers = {
@@ -228,7 +227,7 @@ static void *layer_compose(const struct g2d_rot_t *cfg, void *src, void **comp)
 		return src;
 
 	/* compose buffer on first use: display is configured by then */
-	if (!*comp && !(*comp = tlsf_memalign(mem_pool, 64, cfg->src_w * cfg->src_h * 4))) {
+	if (!*comp && !(*comp = aligned_alloc(64, cfg->src_w * cfg->src_h * 4))) {
 		LOG_E("display: no memory for background");
 		background = NULL;
 		return src;

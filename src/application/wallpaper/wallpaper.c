@@ -8,17 +8,16 @@
 #include <platform.h>
 #include <log.h>
 #include <g2d.h>
-#include <tlsf.h>
+#include <stdlib.h>
 #include <lcd.h>
 #include <display_task.h>
 #include "wallpaper.h"
 
-extern tlsf_t mem_pool;
 
 /* Picture at w x h: new buffer, NULL if failed */
 static void *wallpaper_prepare(uint32_t w, uint32_t h)
 {
-	void *fb = tlsf_memalign(mem_pool, 64, w * h * 4);
+	void *fb = aligned_alloc(64, w * h * 4);
 	struct g2d_rect_t src = { (void *)wallpaper, WALLPAPER_W, 0, 0, WALLPAPER_W, WALLPAPER_H };
 	struct g2d_rect_t dst = { fb, w, 0, 0, w, h };
 
@@ -33,7 +32,7 @@ static void *wallpaper_prepare(uint32_t w, uint32_t h)
 
 	if (!fb || g2d_blit(&dst, &src)) {
 		LOG_E("wallpaper: off");
-		tlsf_free(mem_pool, fb);
+		free(fb);
 		return NULL;
 	}
 	return fb;
