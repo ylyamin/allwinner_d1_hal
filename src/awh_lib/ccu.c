@@ -146,6 +146,19 @@ void ccu_twi_enable(TWI_TypeDef *twi)
 	}
 }
 
+/* SPI bus clock and reset, module clock: SPIx_CLK_REG value without gate */
+void ccu_spi_enable(SPI_TypeDef *spi, uint32_t clk_cfg)
+{
+	uint32_t bus = (spi == SPI0) ? 0 : 1;
+
+	CCU->SPI_BGR_REG |= BV(16 + bus);   // deassert reset
+	CCU->SPI_BGR_REG |= BV(bus);        // bus clock
+	if (spi == SPI0)
+		CCU->SPI0_CLK_REG = BV(31) | clk_cfg;
+	else
+		CCU->SPI1_CLK_REG = BV(31) | clk_cfg;
+}
+
 void ccu_pwm_enable(void)
 {
 	CCU->PWM_BGR_REG |= BV(16);	// deassert reset

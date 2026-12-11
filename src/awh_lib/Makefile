@@ -14,6 +14,7 @@ SRC +=	$(SRC_DIR)/awh_lib/log.c
 SRC +=	$(SRC_DIR)/awh_lib/thermal.c
 SRC +=	$(SRC_DIR)/awh_lib/timer.c
 SRC +=	$(SRC_DIR)/awh_lib/pwm.c
+SRC +=	$(SRC_DIR)/awh_lib/spi.c
 
 SRC-$(CONFIG_LCD_MIPI) +=	$(SRC_DIR)/awh_lib/mipi_dsi.c
 SRC +=	$(SRC_DIR)/awh_lib/tcon_lcd.c

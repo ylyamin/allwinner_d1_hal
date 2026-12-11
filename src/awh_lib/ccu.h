@@ -31,6 +31,7 @@ void ccu_uart_enable(UART_TypeDef *uart);
 void ccu_twi_enable(TWI_TypeDef *twi);
 void ccu_ths_enable(void);
 void ccu_pwm_enable(void);
+void ccu_spi_enable(SPI_TypeDef *spi, uint32_t clk_cfg);
 void ccu_audio_enable(void);
 
 void ccu_video0_pll_set(uint8_t n, uint8_t m);
