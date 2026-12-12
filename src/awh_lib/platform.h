@@ -6,14 +6,16 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "allwnr_f133.h"
+
+#define __IO volatile
+
+#include "riscv_csr.h"
+#include "device.h"
 #include "config.h"
 
 #ifndef VERSION_GIT
 #define VERSION_GIT "NA"
 #endif
-
-#define __IO volatile
 #define LIKELY(x)          __builtin_expect(!!(x), 1)
 #define UNLIKELY(x)        __builtin_expect(!!(x), 0)
 #define ARRAY_SIZE(x)      ((sizeof(x)/sizeof(x[0])))

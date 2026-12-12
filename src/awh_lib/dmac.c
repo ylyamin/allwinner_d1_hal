@@ -16,19 +16,25 @@ static struct {
 	void *arg;
 } handlers[DMAC_CHANNELS];
 
+/* Repeat until no flags: a transfer started by a handler can end before
+ * this IRQ is completed, its new IRQ would be lost */
 static void dmac_irq_handler(void)
 {
 	uint32_t pend[2];
 
-	pend[0] = DMAC->DMAC_IRQ_PEND_REG0 & DMAC->DMAC_IRQ_EN_REG0;
-	pend[1] = DMAC->DMAC_IRQ_PEND_REG1 & DMAC->DMAC_IRQ_EN_REG1;
-	DMAC->DMAC_IRQ_PEND_REG0 = pend[0];
-	DMAC->DMAC_IRQ_PEND_REG1 = pend[1];
+	for (;;) {
+		pend[0] = DMAC->DMAC_IRQ_PEND_REG0 & DMAC->DMAC_IRQ_EN_REG0;
+		pend[1] = DMAC->DMAC_IRQ_PEND_REG1 & DMAC->DMAC_IRQ_EN_REG1;
+		if (!pend[0] && !pend[1])
+			break;
+		DMAC->DMAC_IRQ_PEND_REG0 = pend[0];
+		DMAC->DMAC_IRQ_PEND_REG1 = pend[1];
 
-	for (int ch = 0; ch < DMAC_CHANNELS; ch++) {
-		uint32_t flags = (pend[ch / 8] >> (4 * (ch % 8))) & 7;
-		if (flags && handlers[ch].fn)
-			handlers[ch].fn(ch, flags, handlers[ch].arg);
+		for (int ch = 0; ch < DMAC_CHANNELS; ch++) {
+			uint32_t flags = (pend[ch / 8] >> (4 * (ch % 8))) & 7;
+			if (flags && handlers[ch].fn)
+				handlers[ch].fn(ch, flags, handlers[ch].arg);
+		}
 	}
 }
 
@@ -47,7 +53,7 @@ void dmac_init(void)
 	irq_enable(DMAC_NS_IRQn);
 }
 
-/* flags = 0: disable */
+/* Device to register a callback for DMA. flags = 0: disable */
 void dmac_irq(int ch, uint32_t flags, dmac_handler_t fn, void *arg)
 {
 	volatile uint32_t *en = (ch < 8) ? &DMAC->DMAC_IRQ_EN_REG0 : &DMAC->DMAC_IRQ_EN_REG1;
@@ -72,8 +78,8 @@ uint32_t dmac_irq_poll(int ch)
 
 void dmac_desc_memcpy(struct dmac_desc *d, void *dst, const void *src, uint32_t len)
 {
-	d->cfg  = DMAC_CFG_SRC(DMAC_DRQ_DRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_32) |
-			  DMAC_CFG_DST(DMAC_DRQ_DRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_32);
+	d->cfg  = DMAC_CFG_SRC(DMAC_SrcReqDRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_32) |
+			  DMAC_CFG_DST(DMAC_DstReqDRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_32);
 	d->src  = (uint32_t)(uintptr_t)src;
 	d->dst  = (uint32_t)(uintptr_t)dst;
 	d->len  = len;
@@ -94,7 +100,7 @@ void dmac_start(int ch, struct dmac_desc *desc)
 	}
 
 	DMAC->CH[ch].DMAC_EN_REGN = 0;
-	DMAC->CH[ch].DMAC_MODE_REGN = 0;
+	DMAC->CH[ch].DMAC_MODE_REGN = 0;    /* waiting mode */
 	DMAC->CH[ch].DMAC_DESC_ADDR_REGN = (uint32_t)(uintptr_t)desc;
 	DMAC->CH[ch].DMAC_PAU_REGN = 0;
 	DMAC->CH[ch].DMAC_EN_REGN = 1;

@@ -110,8 +110,33 @@ uint8_t command_string[BUFF_SIZE];
 int command_string_num = 0;
 int command_welcome = 1;
 
+/* Serial terminal typed like the keyboard: Enter (CR, LF or CR LF) -> '\r',
+ * Backspace (DEL) -> '\b', Esc and escape sequences (arrows, F-keys) dropped */
+static void console_uart_input(void)
+{
+    static int prev, esc;   /* esc: 1 after ESC, 2 inside ESC [ or ESC O */
+    int c;
+
+    while ((c = uart_getc()) >= 0)
+    {
+        int last = prev;
+        prev = c;
+
+        if (esc == 1 && (c == '[' || c == 'O')) { esc = 2; continue; }
+        if (esc == 2) { if (c >= 0x40 && c <= 0x7e) esc = 0; continue; }
+        esc = 0;
+
+        if (c == 0x1b)                  { esc = 1; continue; }
+        if (c == '\n' && last == '\r')  continue;
+        if (c == '\n')                  c = '\r';
+        if (c == 0x7f)                  c = '\b';
+        keyboard_write(c);
+    }
+}
+
 void console_command_handler(void)
 {
+    console_uart_input();
 
     if(command_welcome)
     {
@@ -135,11 +160,14 @@ void console_command_handler(void)
             for(int i = 0; i < BUFF_SIZE; i++) command_string[i] = 0;
             command_string_num = 0;
         }
-        else if((symbol == '\b') && command_string_num) //backspace
+        else if(symbol == '\b') //backspace, empty line: nothing
         {
-            command_string_num--;
-            command_string[command_string_num] = 0;
-            small_printf("%c",symbol);
+            if(command_string_num)
+            {
+                command_string_num--;
+                command_string[command_string_num] = 0;
+                small_printf("%c",symbol);
+            }
         }
         else
         {

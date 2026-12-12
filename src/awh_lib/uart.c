@@ -2,8 +2,23 @@
 /*
  * File: uart.c
  * Author: ylyamin
- * UART 8N1. TX: polling until uart_tx_init(), then ring buffer sent by DMA
- * (CONFIG_USE_DMAC) or by TX interrupt. Pins from config.h.
+ * UART 8N1, console. Pins from config.h; other UARTs: uart_config().
+ *
+ * TX  printf -> tx_buf ring (4 KB) -> DMA -> TX FIFO
+ *     DMAC channel 1, one job per buffered block. UART DMA mode 0: request
+ *     only while TX FIFO is empty. Without CONFIG_USE_DMAC: TX interrupt
+ *     refills the FIFO. Before uart_irq_init(), bootloader, exception:
+ *     polling.
+ *
+ * RX  RX FIFO -> RX interrupt -> rx_buf ring (256 B) -> uart_getc()
+ *     Interrupt reads up to the whole 64 byte FIFO.
+ *
+ * RX by DMA does not work on D1 (tried 2026-12):
+ *   - DMAC never gets the UART RX request (DRQ 14 + n). Tried DMA mode 0
+ *     and 1, DMA_PTE_RX 0 and 1, RX interrupt off in UART and PLIC, and
+ *     the exact setup of the Allwinner BSP sunxi-uart.c.
+ *   - UART RX DMA engine (UART_A_RXDMA_*, 0x100..0x138): registers read
+ *     back 0, not present.
  */
 #include "platform.h"
 #include "gpio.h"
@@ -14,12 +29,13 @@
 
 /* Bootloader has no DMAC driver: polling only */
 #if defined(CONFIG_USE_DMAC) && !defined(BOOTLOADER)
-#define UART_TX_DMA
+#define UART_DMA
 #include "dmac.h"
 #include "cache.h"
 #endif
 
 /* UART_DLH_IER (DLAB = 0) */
+#define IER_ERBFI       BV(0)   /* RX data available or timeout */
 #define IER_ETBEI       BV(1)   /* TX holding register empty */
 
 /* UART_IIR_FCR (read) */
@@ -30,13 +46,15 @@
 #define FCR_FIFOE       BV(0)
 #define FCR_RFIFOR      BV(1)
 #define FCR_XFIFOR      BV(2)
-#define FCR_DMAM        BV(3)   /* DMA mode 1: request until TX FIFO full */
 #define FCR_TFT_HALF    (3 << 4)
 #define FCR_RT_FULL2    (3 << 6)
 
 /* UART_LCR */
 #define LCR_DLS_8       (3 << 0)
 #define LCR_DLAB        BV(7)
+
+/* UART_LSR, read clears line errors */
+#define LSR_DR          BV(0)   /* RX data ready */
 
 /* UART_USR */
 #define USR_BUSY        BV(0)
@@ -46,10 +64,18 @@
 #define DMA_REQ_TX      BV(1)
 
 #define TX_BUF_SIZE     4096    /* power of 2 */
+#define RX_BUF_SIZE     256     /* power of 2 */
 
-#ifdef UART_TX_DMA
-#define TX_DMA_CH       1
-#define DRQ_UART0_TX    14      /* UARTn TX: 14 + n */
+/* Console FIFOs after uart_irq_init(). With TX DMA this is DMA mode 0
+ * (FCR DMAM = 0): TX request only while TX FIFO is empty, so a late request
+ * can not overflow it. Mode 1 (request until full) lost bytes. */
+#define CONSOLE_FCR     (FCR_FIFOE | FCR_TFT_HALF | FCR_RT_FULL2)
+
+#ifdef UART_DMA
+#define TX_DMA_CH       1       /* audio: 2 */
+/* DMA clocks between two UART bytes (max 255, ~1 us): the UART request,
+ * on 24 MHz APB, must update first. 8 was too short. */
+#define UART_DMA_WAIT   0xFF
 #endif
 
 static UART_TypeDef *console = CONFIG_UART_NUM;
@@ -59,7 +85,11 @@ static char tx_buf[TX_BUF_SIZE];
 static volatile uint32_t tx_head, tx_tail;
 static volatile int tx_buffered;
 
-#ifdef UART_TX_DMA
+/* written by IRQ, read by uart_getc() */
+static char rx_buf[RX_BUF_SIZE];
+static volatile uint32_t rx_head, rx_tail;
+
+#ifdef UART_DMA
 static struct dmac_desc tx_desc __attribute__((aligned(64)));
 static volatile uint32_t tx_dma_len;    /* bytes from tx_tail sent by DMA now */
 #endif
@@ -70,9 +100,9 @@ static struct gpio_t uart_gpio[] = {
 };
 
 /* 0..5 */
-static int uart_index(void)
+static int uart_index(UART_TypeDef *uart)
 {
-	return (int)(((uintptr_t)console - UART0_BASE) / (UART1_BASE - UART0_BASE));
+	return (int)(((uintptr_t)uart - UART0_BASE) / (UART1_BASE - UART0_BASE));
 }
 
 /* LCR and divisor are ignored while busy */
@@ -82,9 +112,9 @@ static void uart_wait_idle(UART_TypeDef *uart)
 		;
 }
 
-void uart_init(UART_TypeDef *uart, uint32_t baudrate)
+/* Any UART: clock, baud, 8N1, FIFOs. Pins are set by the caller. */
+void uart_config(UART_TypeDef *uart, uint32_t baudrate)
 {
-	gpio_init(uart_gpio, ARRAY_SIZE(uart_gpio));
 	ccu_uart_enable(uart);
 
 	/* baud = APB1 / (16 * divisor), rounded */
@@ -99,11 +129,17 @@ void uart_init(UART_TypeDef *uart, uint32_t baudrate)
 	uart->UART_RBR_THR_DLL = div & 0xff;
 	uart->UART_DLH_IER = (div >> 8) & 0xff;
 	uart->UART_LCR = LCR_DLS_8;     /* 8 bit, no parity, 1 stop */
+}
 
+/* Console UART: pins from config.h */
+void uart_init(UART_TypeDef *uart, uint32_t baudrate)
+{
+	gpio_init(uart_gpio, ARRAY_SIZE(uart_gpio));
+	uart_config(uart, baudrate);
 	console = uart;
 }
 
-/* Bounded wait: also used by exception report, no timer there */
+/* simplest polling sender, also used by exception report, no timer there */
 static void uart_tx_poll(char c)
 {
 	for (int i = 0; i < 1000000 && !(console->UART_USR & USR_TFNF); i++)
@@ -111,7 +147,7 @@ static void uart_tx_poll(char c)
 	console->UART_RBR_THR_DLL = c;
 }
 
-#ifdef UART_TX_DMA
+#ifdef UART_DMA
 /* Idle DMA: send buffered bytes up to the buffer end. Interrupts off. */
 static void uart_dma_start(void)
 {
@@ -123,12 +159,12 @@ static void uart_dma_start(void)
 	if (len > TX_BUF_SIZE - pos)
 		len = TX_BUF_SIZE - pos;
 
-	tx_desc.cfg  = DMAC_CFG_SRC(DMAC_DRQ_DRAM, DMAC_LINEAR, DMAC_BURST_1, DMAC_WIDTH_8) |
-		       DMAC_CFG_DST(DRQ_UART0_TX + uart_index(), DMAC_IO, DMAC_BURST_1, DMAC_WIDTH_8);
+	tx_desc.cfg  = DMAC_CFG_SRC(DMAC_SrcReqDRAM, DMAC_LINEAR, DMAC_BURST_1, DMAC_WIDTH_8) |
+		       DMAC_CFG_DST(DMAC_DstReqUART0_TX + uart_index(console), DMAC_IO, DMAC_BURST_1, DMAC_WIDTH_8);
 	tx_desc.src  = (uint32_t)(uintptr_t)&tx_buf[pos];
 	tx_desc.dst  = (uint32_t)(uintptr_t)&console->UART_RBR_THR_DLL;
 	tx_desc.len  = len;
-	tx_desc.para = DMAC_WAIT_NORMAL;
+	tx_desc.para = UART_DMA_WAIT;
 	tx_desc.link = DMAC_LINK_END;
 
 	dcache_clean(&tx_buf[pos], len);
@@ -162,19 +198,6 @@ static void uart_tx_wait(void)
 	uart_dma_done();
 }
 #else
-/* Fill TX FIFO from ring buffer, interrupt off when empty */
-static void uart_irq_handler(void)
-{
-	if ((console->UART_IIR_FCR & IIR_IID_MASK) == IIR_IID_BUSY)
-		(void)console->UART_USR;
-
-	while (tx_tail != tx_head && (console->UART_USR & USR_TFNF))
-		console->UART_RBR_THR_DLL = tx_buf[tx_tail++ % TX_BUF_SIZE];
-
-	if (tx_tail == tx_head)
-		console->UART_DLH_IER &= ~IER_ETBEI;
-}
-
 /* Buffer full: send oldest byte by polling, works with interrupts off too */
 static void uart_tx_wait(void)
 {
@@ -192,10 +215,15 @@ static void uart_tx(char c)
 
 	uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
 
+#ifdef UART_DMA
+	/* DMA done but its IRQ not handled (lost or not yet): finish it here */
+	if (tx_dma_len && (dmac_irq_poll(TX_DMA_CH) & DMAC_IRQ_QUEUE))
+		uart_dma_done();
+#endif
 	if (tx_head - tx_tail == TX_BUF_SIZE)
 		uart_tx_wait();
 	tx_buf[tx_head++ % TX_BUF_SIZE] = c;
-#ifdef UART_TX_DMA
+#ifdef UART_DMA
 	uart_dma_start();
 #else
 	console->UART_DLH_IER |= IER_ETBEI;
@@ -204,20 +232,43 @@ static void uart_tx(char c)
 	csr_set_bits_mstatus(mie);
 }
 
-/* After irq_init() and dmac_init(): TX through ring buffer */
-void uart_tx_init(void)
+/* RX: FIFO to ring buffer (full: dropped). TX without DMA: ring buffer to
+ * FIFO, interrupt off when empty. */
+
+static void uart_irq_handler(void)
 {
-#ifdef UART_TX_DMA
+	if ((console->UART_IIR_FCR & IIR_IID_MASK) == IIR_IID_BUSY)
+		(void)console->UART_USR;
+
+	while (console->UART_LSR & LSR_DR) {
+		char c = console->UART_RBR_THR_DLL;
+		if (rx_head - rx_tail < RX_BUF_SIZE)
+			rx_buf[rx_head++ % RX_BUF_SIZE] = c;
+	}
+
+#ifndef UART_DMA
+	while (tx_tail != tx_head && (console->UART_USR & USR_TFNF))
+		console->UART_RBR_THR_DLL = tx_buf[tx_tail++ % TX_BUF_SIZE];
+
+	if (tx_tail == tx_head)
+		console->UART_DLH_IER &= ~IER_ETBEI;
+#endif
+}
+
+/* After irq_init() and dmac_init(): TX through ring buffer, RX on */
+void uart_irq_init(void)
+{
+	int irq = UART0_IRQn + uart_index(console);
+
+#ifdef UART_DMA
 	uart_wait_idle(console);
-	console->UART_IIR_FCR = FCR_FIFOE | FCR_DMAM | FCR_TFT_HALF | FCR_RT_FULL2;
+	console->UART_IIR_FCR = CONSOLE_FCR;
 	console->UART_DMA_REQ_EN = DMA_REQ_TX;
 	dmac_irq(TX_DMA_CH, DMAC_IRQ_QUEUE, uart_dma_irq, NULL);
-#else
-	int irq = UART0_IRQn + uart_index();
-
+#endif
 	irq_assign(irq, (void *)uart_irq_handler);
 	irq_enable(irq);
-#endif
+	console->UART_DLH_IER |= IER_ERBFI;
 	tx_buffered = 1;
 }
 
@@ -225,7 +276,7 @@ void uart_tx_init(void)
 void uart_flush(void)
 {
 	tx_buffered = 0;
-#ifdef UART_TX_DMA
+#ifdef UART_DMA
 	dmac_irq(TX_DMA_CH, 0, NULL, NULL);
 	/* no timer here: bounded loop */
 	for (int i = 0; i < 100000000 && tx_dma_len && dmac_busy(TX_DMA_CH); i++)
@@ -241,28 +292,35 @@ void uart_flush(void)
 		uart_tx_poll(tx_buf[tx_tail++ % TX_BUF_SIZE]);
 }
 
-void uart_putchar(char c)
+/* Received byte, -1 if none */
+int uart_getc(void)
 {
-	uart_tx(c);
-	if (c == '\n')
-		uart_tx('\r');
+	if (rx_tail == rx_head)
+		return -1;
+	return (unsigned char)rx_buf[rx_tail++ % RX_BUF_SIZE];
 }
 
+/* One character, '\n' as "\r\n" (terminals need CR to go to column 0).
+ * Also tinyprintf output: p unused. */
+void uart_putc(void *p, char c)
+{
+	(void)p;
+	if (c == '\n')
+		uart_tx('\r');
+	uart_tx(c);
+}
+
+/* Print string */
 void uart_puts(const char *s)
 {
 	while (*s)
-		uart_putchar(*s++);
+		uart_putc(NULL, *s++);
 }
 
+/* "0x" + 16 hex digits, no printf: exception report */
 void uart_puthex(uint64_t v)
 {
 	uart_puts("0x");
 	for (int i = 60; i >= 0; i -= 4)
-		uart_putchar("0123456789abcdef"[(v >> i) & 0xf]);
-}
-
-void uart_putc(void *p, char c)
-{
-	(void)p;
-	uart_putchar(c);
+		uart_putc(NULL, "0123456789abcdef"[(v >> i) & 0xf]);
 }

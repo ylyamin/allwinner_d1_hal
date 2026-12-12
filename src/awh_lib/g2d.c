@@ -87,6 +87,7 @@ void g2d_init(void)
 	irq_enable(G2D_IRQn);
 }
 
+/* rotate framebuffer */
 int g2d_rotate(const struct g2d_rot_t *cfg)
 {
 	uint32_t bpp = fmt_to_pitch(cfg->fmt);
@@ -329,6 +330,7 @@ static void vsu_set(const struct g2d_rect_t *dst, const struct g2d_rect_t *src)
 	G2D_VSU->VS_CTRL &= ~VS_COEF_WR;
 }
 
+/* fill framebuffer */
 int g2d_fill(const struct g2d_rect_t *dst, uint32_t argb)
 {
 	if (rect_bad(dst))
@@ -345,6 +347,7 @@ int g2d_fill(const struct g2d_rect_t *dst, uint32_t argb)
 	return mix_run(dst);
 }
 
+/* copy and scale framebuffer */
 int g2d_blit(const struct g2d_rect_t *dst, const struct g2d_rect_t *src)
 {
 	if (rect_bad(dst) || rect_bad(src))
@@ -364,7 +367,7 @@ int g2d_blit(const struct g2d_rect_t *dst, const struct g2d_rect_t *src)
 	return mix_run(dst);
 }
 
-/* One pass: bg (pipe 0) and fg (pipe 1) read, result written to dst by WB */
+/* Framebuffers Alpha blending, bg (pipe 0) and fg (pipe 1) read, result written to dst by WB */
 int g2d_blend(const struct g2d_rect_t *dst, const struct g2d_rect_t *bg,
               const struct g2d_rect_t *fg, uint8_t alpha)
 {

@@ -86,7 +86,7 @@ void board_start(void)
 	dmac_init();
 #endif
 
-	uart_tx_init();     /* TX buffered: after irq and DMA init */
+	uart_irq_init(); 
 
 	twi_init(TWI0, 400000);
 

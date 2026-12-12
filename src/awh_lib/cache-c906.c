@@ -6,11 +6,11 @@
  * dcache_enable() based on xboot cache-c906.c,
  * Copyright(c) 2007-2023 Jianjun Jiang <8192542@qq.com>, MIT license
  *
- *   th.dcache.cpa  a0  0x0295000b
- *   th.dcache.ipa  a0  0x02a5000b
- *   th.dcache.cipa a0  0x02b5000b
- *   th.dcache.ciall    0x0030000b
- *   th.sync.s          0x0190000b
+ *   th.dcache.cpa  a0  0x0295000b //clean the line at physical address in a0
+ *   th.dcache.ipa  a0  0x02a5000b //invalidate the line
+ *   th.dcache.cipa a0  0x02b5000b //clean + invalidate the line
+ *   th.dcache.ciall    0x0030000b //clean + invalidate the whole cache
+ *   th.sync.s          0x0190000b //wait until all previous cache operations have finished
  */
 #include "cache.h"
 #include "platform.h"
@@ -33,17 +33,20 @@
 #define DCACHE_ALL_CIALL() \
 	__asm__ volatile(".long 0x0030000b\n .long 0x0190000b" ::: "memory")
 
+/* Cache → DRAM (before a device READS) */
 void dcache_clean(void *addr, unsigned long size)
 {
 	if (size >= L1_DCACHE_SIZE) DCACHE_ALL_CIALL();
 	else DCACHE_RANGE_OP("0x0295000b", addr, size);
 }
 
+/* DRAM → cache (before the CPU reads what a device WROTE) */
 void dcache_invalidate(void *addr, unsigned long size)
 {
 	DCACHE_RANGE_OP("0x02a5000b", addr, size);
 }
 
+/* Cache → DRAM / Clean Cache (before a device READS) */
 void dcache_flush(void *addr, unsigned long size)
 {
 	if (size >= L1_DCACHE_SIZE) DCACHE_ALL_CIALL();

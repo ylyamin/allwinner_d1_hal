@@ -24,7 +24,6 @@
 #endif
 
 #define AUDIO_DMA_CH    2
-#define DRQ_AUDIO_CODEC 7
 
 /* AC_DAC_FIFOC */
 #define FIFOC_FS_48K    (0 << 29)
@@ -144,8 +143,8 @@ void audio_start(audio_fill_t fill)
 		fill(buf[i], AUDIO_FRAMES);
 		dcache_clean(buf[i], sizeof(buf[i]));
 
-		desc[i].cfg  = DMAC_CFG_SRC(DMAC_DRQ_DRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_16) |
-					   DMAC_CFG_DST(DRQ_AUDIO_CODEC, DMAC_IO, DMAC_BURST_8, DMAC_WIDTH_16);
+		desc[i].cfg  = DMAC_CFG_SRC(DMAC_SrcReqDRAM, DMAC_LINEAR, DMAC_BURST_8, DMAC_WIDTH_16) |
+					   DMAC_CFG_DST(DMAC_DstReqAudioCodec, DMAC_IO, DMAC_BURST_8, DMAC_WIDTH_16);
 		desc[i].src  = (uint32_t)(uintptr_t)buf[i];
 		desc[i].dst  = (uint32_t)(uintptr_t)&AUDIO_CODEC->AC_DAC_TXDATA;
 		desc[i].len  = sizeof(buf[i]);

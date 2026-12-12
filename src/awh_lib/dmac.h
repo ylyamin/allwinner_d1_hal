@@ -12,10 +12,6 @@
 #define DMAC_LINK_END   0xFFFFF800
 #define DMAC_WAIT_NORMAL 8
 
-/* DRQ port */
-#define DMAC_DRQ_SRAM   0
-#define DMAC_DRQ_DRAM   1
-
 /* Address mode */
 #define DMAC_LINEAR     0
 #define DMAC_IO         1
