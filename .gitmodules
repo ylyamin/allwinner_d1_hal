@@ -2,10 +2,6 @@
 	path = src/external/hftrx_tinyusb_fork
 	url = https://github.com/ylyamin/hftrx_tinyusb_fork
 	branch = master
-[submodule "src/external/font"]
-	path = src/external/font
-	url = https://github.com/dhepper/font8x8
-	branch = master
 [submodule "src/external/tlsf"]
 	path = src/external/tlsf
 	url = https://github.com/mattconte/tlsf

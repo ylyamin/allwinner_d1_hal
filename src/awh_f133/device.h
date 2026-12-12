@@ -3072,210 +3072,210 @@ typedef struct VE_Type
  * @brief DE_MUX: Display Engine mixer (GLB, BLD, OVL, GSU, VSU, FCE ...)
  */
 typedef struct {
-	__IO uint32_t CTL;
-	__IO uint32_t STS;
-	__IO uint32_t DBUFFER;
-	__IO uint32_t SIZE;
+	volatile uint32_t CTL;
+	volatile uint32_t STS;
+	volatile uint32_t DBUFFER;
+	volatile uint32_t SIZE;
 } DE_MUX_GLB_TypeDef;
 
 typedef struct {
-	__IO uint32_t FILLCOLOR_CTL;
+	volatile uint32_t FILLCOLOR_CTL;
 	struct {
-		__IO uint32_t FILL_COLOR;
-		__IO uint32_t CH_ISIZE;
-		__IO uint32_t CH_OFFSET;
-		__IO uint32_t dummy;
+		volatile uint32_t FILL_COLOR;
+		volatile uint32_t CH_ISIZE;
+		volatile uint32_t CH_OFFSET;
+		volatile uint32_t dummy;
 	} PIPE[5];
-	__IO uint32_t res1[11];
-	__IO uint32_t CH_RTCTL;
-	__IO uint32_t PREMUL_CTL;
-	__IO uint32_t BK_COLOR;
-	__IO uint32_t SIZE;
-	__IO uint32_t CTL[4];
-	__IO uint32_t res2[4];
-	__IO uint32_t KEY_CTL;
-	__IO uint32_t KEY_CON;
-	__IO uint32_t res3[2];
-	__IO uint32_t KEY_MAX[4];
-	__IO uint32_t res4[4];
-	__IO uint32_t KEY_MIN[4];
-	__IO uint32_t res5[4];
-	__IO uint32_t OUT_COLOR;
+	volatile uint32_t res1[11];
+	volatile uint32_t CH_RTCTL;
+	volatile uint32_t PREMUL_CTL;
+	volatile uint32_t BK_COLOR;
+	volatile uint32_t SIZE;
+	volatile uint32_t CTL[4];
+	volatile uint32_t res2[4];
+	volatile uint32_t KEY_CTL;
+	volatile uint32_t KEY_CON;
+	volatile uint32_t res3[2];
+	volatile uint32_t KEY_MAX[4];
+	volatile uint32_t res4[4];
+	volatile uint32_t KEY_MIN[4];
+	volatile uint32_t res5[4];
+	volatile uint32_t OUT_COLOR;
 } DE_MUX_BLD_TypeDef;
 
 
 typedef struct {
 	struct {
-		__IO uint32_t ATTCTL;
-		__IO uint32_t MBSIZE;
-		__IO uint32_t COOR;
-		__IO uint32_t PITCH0;
-		__IO uint32_t PITCH1;
-		__IO uint32_t PITCH2;
-		__IO uint32_t TOP_LADD0;
-		__IO uint32_t TOP_LADD1;
-		__IO uint32_t TOP_LADD2;
-		__IO uint32_t BOT_LADD0;
-		__IO uint32_t BOT_LADD1;
-		__IO uint32_t BOT_LADD2;
+		volatile uint32_t ATTCTL;
+		volatile uint32_t MBSIZE;
+		volatile uint32_t COOR;
+		volatile uint32_t PITCH0;
+		volatile uint32_t PITCH1;
+		volatile uint32_t PITCH2;
+		volatile uint32_t TOP_LADD0;
+		volatile uint32_t TOP_LADD1;
+		volatile uint32_t TOP_LADD2;
+		volatile uint32_t BOT_LADD0;
+		volatile uint32_t BOT_LADD1;
+		volatile uint32_t BOT_LADD2;
 	} LAYER[4];
-	__IO uint32_t FILL_COLOR[4];
-	__IO uint32_t TOP_HADD0;
-	__IO uint32_t TOP_HADD1;
-	__IO uint32_t TOP_HADD2;
-	__IO uint32_t BOT_HADD0;
-	__IO uint32_t BOT_HADD1;
-	__IO uint32_t BOT_HADD2;
-	__IO uint32_t SIZE;
-	__IO uint32_t res;
-	__IO uint32_t HDS_CTL0;
-	__IO uint32_t HDS_CTL1;
-	__IO uint32_t VDS_CTL0;
-	__IO uint32_t VDS_CTL1;
+	volatile uint32_t FILL_COLOR[4];
+	volatile uint32_t TOP_HADD0;
+	volatile uint32_t TOP_HADD1;
+	volatile uint32_t TOP_HADD2;
+	volatile uint32_t BOT_HADD0;
+	volatile uint32_t BOT_HADD1;
+	volatile uint32_t BOT_HADD2;
+	volatile uint32_t SIZE;
+	volatile uint32_t res;
+	volatile uint32_t HDS_CTL0;
+	volatile uint32_t HDS_CTL1;
+	volatile uint32_t VDS_CTL0;
+	volatile uint32_t VDS_CTL1;
 } DE_MUX_OVL_V_TypeDef;
 
 typedef struct {
 	struct {
-		__IO uint32_t ATTCTL;
-		__IO uint32_t MBSIZE;
-		__IO uint32_t COOR;
-		__IO uint32_t PITCH;
-		__IO uint32_t TOP_LADD;
-		__IO uint32_t BOT_LADD;
-		__IO uint32_t FILL_COLOR;
-		__IO uint32_t res;
+		volatile uint32_t ATTCTL;
+		volatile uint32_t MBSIZE;
+		volatile uint32_t COOR;
+		volatile uint32_t PITCH;
+		volatile uint32_t TOP_LADD;
+		volatile uint32_t BOT_LADD;
+		volatile uint32_t FILL_COLOR;
+		volatile uint32_t res;
 	} LAYER[4];
-	__IO uint32_t TOP_HADD;
-	__IO uint32_t BOT_HADD;
-	__IO uint32_t SIZE;
+	volatile uint32_t TOP_HADD;
+	volatile uint32_t BOT_HADD;
+	volatile uint32_t SIZE;
 } DE_MUX_OVL_UI_TypeDef;
 
 typedef struct {
-	__IO uint32_t CTRL_REG;
-	__IO uint32_t res0;
-	__IO uint32_t STATUS_REG;
-	__IO uint32_t FIELD_CTRL_REG;
-	__IO uint32_t BIST_REG;
-	__IO uint32_t res1[11];
-	__IO uint32_t OUTSIZE_REG;
-	__IO uint32_t res2[15];
-	__IO uint32_t INSIZE_REG;
-	__IO uint32_t res3;
-	__IO uint32_t HSTEP_REG;
-	__IO uint32_t VSTEP_REG;
-	__IO uint32_t HPHASE_REG;
-	__IO uint32_t res4;
-	__IO uint32_t VPHASE0_REG;
-	__IO uint32_t VPHASE1_REG;
-	__IO uint32_t res5[88];
-	__IO uint32_t HCOEF_REG[16];
+	volatile uint32_t CTRL_REG;
+	volatile uint32_t res0;
+	volatile uint32_t STATUS_REG;
+	volatile uint32_t FIELD_CTRL_REG;
+	volatile uint32_t BIST_REG;
+	volatile uint32_t res1[11];
+	volatile uint32_t OUTSIZE_REG;
+	volatile uint32_t res2[15];
+	volatile uint32_t INSIZE_REG;
+	volatile uint32_t res3;
+	volatile uint32_t HSTEP_REG;
+	volatile uint32_t VSTEP_REG;
+	volatile uint32_t HPHASE_REG;
+	volatile uint32_t res4;
+	volatile uint32_t VPHASE0_REG;
+	volatile uint32_t VPHASE1_REG;
+	volatile uint32_t res5[88];
+	volatile uint32_t HCOEF_REG[16];
 } DE_GSU_TypeDef;
 
 // adaptive saturation enhancement
 typedef struct {
-	__IO uint32_t CTRL_REG;
-	__IO uint32_t SIZE_REG;
-	__IO uint32_t WIN0_REG;
-	__IO uint32_t WIN1_REG;
-	__IO uint32_t WEIGHT;
+	volatile uint32_t CTRL_REG;
+	volatile uint32_t SIZE_REG;
+	volatile uint32_t WIN0_REG;
+	volatile uint32_t WIN1_REG;
+	volatile uint32_t WEIGHT;
 } DE_ASE_TypeDef;
 
 // black and white stretch
 typedef struct {
-	__IO uint32_t GCTRL_REG;
-	__IO uint32_t SIZE_REG;
-	__IO uint32_t WIN0_REG;
-	__IO uint32_t WIN1_REG;
-	__IO uint32_t resv[4];
-	__IO uint32_t THR0_REG;
-	__IO uint32_t THR1_REG;
-	__IO uint32_t SLP0_REG;
-	__IO uint32_t SLP1_REG;
+	volatile uint32_t GCTRL_REG;
+	volatile uint32_t SIZE_REG;
+	volatile uint32_t WIN0_REG;
+	volatile uint32_t WIN1_REG;
+	volatile uint32_t resv[4];
+	volatile uint32_t THR0_REG;
+	volatile uint32_t THR1_REG;
+	volatile uint32_t SLP0_REG;
+	volatile uint32_t SLP1_REG;
 } DE_BWS_TypeDef;
 
 // csc(?)
 typedef struct {
-	__IO uint32_t BYPASS_REG;
-	__IO uint32_t resv[3];
-	__IO uint32_t COEFF0_REG[3];
-	__IO uint32_t CONST0_REG;
-	__IO uint32_t COEFF1_REG[3];
-	__IO uint32_t CONST1_REG;
-	__IO uint32_t COEFF2_REG[3];
-	__IO uint32_t CONST2_REG;
-	__IO uint32_t GLB_ALPHA_REG;
+	volatile uint32_t BYPASS_REG;
+	volatile uint32_t resv[3];
+	volatile uint32_t COEFF0_REG[3];
+	volatile uint32_t CONST0_REG;
+	volatile uint32_t COEFF1_REG[3];
+	volatile uint32_t CONST1_REG;
+	volatile uint32_t COEFF2_REG[3];
+	volatile uint32_t CONST2_REG;
+	volatile uint32_t GLB_ALPHA_REG;
 } DE_CSC_TypeDef;
 
 // dynamic range control
 typedef struct {
-	__IO uint32_t GNECTL_REG;
-	__IO uint32_t SIZE_REG;
-	__IO uint32_t CTL_REG;
-	__IO uint32_t SET_REG;
-	__IO uint32_t WP0_REG;
-	__IO uint32_t WP1_REG;
+	volatile uint32_t GNECTL_REG;
+	volatile uint32_t SIZE_REG;
+	volatile uint32_t CTL_REG;
+	volatile uint32_t SET_REG;
+	volatile uint32_t WP0_REG;
+	volatile uint32_t WP1_REG;
 	// TODO: much more
 } DE_DRC_TypeDef;
 
 // fancy color curvature change
 typedef struct {
-	__IO uint32_t FCC_CTL_REG;
-	__IO uint32_t FCC_INPUT_SIZE_REG;
-	__IO uint32_t FCC_OUTPUT_WIN0_REG;
-	__IO uint32_t FCC_OUTPUT_WIN1_REG;
-	__IO uint32_t FCC_HUE_RANGE_REG[6];
-	__IO uint32_t res1[2];
-	__IO uint32_t FCC_LOCAL_GAIN_REG[6];
+	volatile uint32_t FCC_CTL_REG;
+	volatile uint32_t FCC_INPUT_SIZE_REG;
+	volatile uint32_t FCC_OUTPUT_WIN0_REG;
+	volatile uint32_t FCC_OUTPUT_WIN1_REG;
+	volatile uint32_t FCC_HUE_RANGE_REG[6];
+	volatile uint32_t res1[2];
+	volatile uint32_t FCC_LOCAL_GAIN_REG[6];
 	// TODO: much more
 } DE_FCC_TypeDef;
 
 // fresh and contrast enhancement
 typedef struct {
-	__IO uint32_t GCTRL_REG;
-	__IO uint32_t FCE_SIZE_REG;
-	__IO uint32_t FCE_WIN0_REG;
-	__IO uint32_t FCE_WIN1_REG;
-	__IO uint32_t LCE_GAIN_REG;
+	volatile uint32_t GCTRL_REG;
+	volatile uint32_t FCE_SIZE_REG;
+	volatile uint32_t FCE_WIN0_REG;
+	volatile uint32_t FCE_WIN1_REG;
+	volatile uint32_t LCE_GAIN_REG;
 	// TODO: much more
 } DE_FCE_TypeDef;
 
 typedef struct {
-	__IO uint32_t CTRL_REG;
-	__IO uint32_t STATUS_REG;
-	__IO uint32_t FIELD_CTRL_REG;
-	__IO uint32_t BIST_REG;
-	__IO uint32_t res1[11];
-	__IO uint32_t OUTSIZE_REG;
+	volatile uint32_t CTRL_REG;
+	volatile uint32_t STATUS_REG;
+	volatile uint32_t FIELD_CTRL_REG;
+	volatile uint32_t BIST_REG;
+	volatile uint32_t res1[11];
+	volatile uint32_t OUTSIZE_REG;
 	// TODO: much more
 } DE_UIS_TypeDef;
 
 // luminance transient improvement
 typedef struct {
-	__IO uint32_t EN;
+	volatile uint32_t EN;
 	// TODO: much more
 } DE_LTI_TypeDef;
 
 // luma peaking
 typedef struct {
-	__IO uint32_t CTRL_REG;
+	volatile uint32_t CTRL_REG;
 	// TODO: much more
 } DE_PEAK_TypeDef;
 
 // video scaler
 typedef struct {
-	__IO uint32_t CTRL_REG;
+	volatile uint32_t CTRL_REG;
 	// TODO: much more
 } DE_VSU_TypeDef;
 
 // copy and rotation
 typedef struct {
-	__IO uint32_t GLB_CTL;
+	volatile uint32_t GLB_CTL;
 	// TODO: much more
 } DE_CRS_TypeDef;
 
 // realtime writeback
 typedef struct {
-	__IO uint32_t GCTRL_REG;
+	volatile uint32_t GCTRL_REG;
 	// TODO: much more
 } DE_RTWB_TypeDef;
 

@@ -6,8 +6,11 @@
 #include <de.h>
 #include <gr.h>
 #include <g2d.h>
+#ifdef CONFIG_CONSOLE_FONT_8X8
 #include <font8x8_basic.h>
+#else
 #include <font16x16.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <tinyprintf.h>
@@ -34,10 +37,29 @@ uint8_t *font_buffer;
 uint8_t *console_framebuffer; 
 uint8_t *statusbar_framebuffer; 
 
-uint16_t ch_size = 16;
+/* Console font, CONFIG_CONSOLE_FONT_8X8 for small LCD. The two fonts keep
+ * the left pixel in a different bit. */
+#ifdef CONFIG_CONSOLE_FONT_8X8
+#define FONT_SIZE 8
+static int font_pixel(int c, int x, int y)
+{
+    return font8x8_basic[c][y] & (1 << x);                  /* bit 0 = left */
+}
+#else
+#define FONT_SIZE 16
+static int font_pixel(int c, int x, int y)
+{
+    return font16x16[c][y * 2 + x / 8] & (0x80 >> (x % 8)); /* bit 7 = left */
+}
+#endif
+
+/* status bar text inside the 16 px above its line, centred */
+#define STATUSBAR_TEXT_Y ((16 - FONT_SIZE) / 2)
+
+static const uint16_t ch_size = FONT_SIZE;
 uint32_t w = 0;
 uint32_t h = 0;
-uint32_t w_margin = 16;
+uint32_t w_margin = FONT_SIZE;
 uint32_t h_margin = 32;
 uint32_t shift_x = 0; 
 uint32_t shift_y = 0;
@@ -101,7 +123,7 @@ void console_render_font_buffer(void)
         int offset = i * ch_size * ch_size * 4;
         for (int y = 0; y < ch_size; y++) {
             for (int x = 0; x < ch_size; x++) {
-                    if(font16x16[i][(y * (ch_size / 8)) + (x / 8)] & (1 << (7 - (x - ((x / 8) * 8)))))
+                    if(font_pixel(i, x, y))
                         *(volatile uint32_t *)((uintptr_t) font_buffer + 4 * (y*ch_size + x) + offset) = FONT_COLOR_1;
                     else
                         *(volatile uint32_t *)((uintptr_t) font_buffer + 4 * (y*ch_size + x) + offset) = BG_COLOR_1;
@@ -297,7 +319,7 @@ void statusbar(void)
 
     for (int j = 0; j < cols; j++)
     {
-        console_render_char(line[j], statusbar_shift_x, -h_margin, statusbar_framebuffer);
+        console_render_char(line[j], statusbar_shift_x, STATUSBAR_TEXT_Y - h_margin, statusbar_framebuffer);
         statusbar_shift_x += ch_size;
     }
     display_set_framebuffer(NULL, statusbar_framebuffer, NULL);

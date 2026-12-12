@@ -78,7 +78,6 @@ SRC +=	$(SRC_DIR)/external/tinyprintf/tinyprintf.c
 # tlsf.c is compiled via tlsf_port.c (no libc / libgcc)
 SRC +=	$(SRC_DIR)/external/tlsf_port.c
 
-INC +=	$(SRC_DIR)/external/font
 SYS_INC +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src
 SYS_INC +=	$(SRC_DIR)/external/hftrx_tinyusb_fork/src/class/hid/
 INC +=	$(SRC_DIR)/external/puredoom/src/DOOM/
