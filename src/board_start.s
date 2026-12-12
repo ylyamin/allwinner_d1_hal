@@ -28,14 +28,18 @@
  * SOFTWARE.
  */
 
+
 /* Trap frame: integer regs 0..232, FP regs 240..392, fcsr 400 */
-.equ TRAP_FRAME, 416
+.equ TRAP_FRAME, 416 # constant: 416 bytes for the saved registers
 
+/* mtvec direct mode: handler address 4-byte aligned (low 2 bits = mode) */
+.section .text.trap, "ax", @progbits
+.align 2
 trap_func:
-	addi	sp, sp, -TRAP_FRAME
+	addi	sp, sp, -TRAP_FRAME		# sp = sp - 416: reserve 416 bytes on the stack
 
-	sd	ra,    0(sp)
-	sd	gp,    8(sp)
+	sd	ra,    0(sp)		# store doubleword: write 64-bit ra to address sp+0
+	sd	gp,    8(sp)		# gp to sp+8
 	sd	tp,   16(sp)
 	sd	t0,   24(sp)
 	sd	t1,   32(sp)
@@ -65,7 +69,7 @@ trap_func:
 	sd	t5,  224(sp)
 	sd	t6,  232(sp)
 
-	fsd	ft0,  240(sp)
+	fsd	ft0,  240(sp)		# floating store doubleword: 64-bit FP register to memory
 	fsd	ft1,  248(sp)
 	fsd	ft2,  256(sp)
 	fsd	ft3,  264(sp)
@@ -85,14 +89,14 @@ trap_func:
 	fsd	ft9,  376(sp)
 	fsd	ft10, 384(sp)
 	fsd	ft11, 392(sp)
-	frcsr	t0
+	frcsr	t0				# read FP control/status register (fcsr) into t0
 	sd	t0,   400(sp)
 
-	call	handle_trap
+	call	handle_trap		# calls the C function handle_trap
 
-	ld	t0,   400(sp)
-	fscsr	t0
-	fld	ft0,  240(sp)
+	ld	t0,   400(sp)		# load doubleword from sp+400
+	fscsr	t0				# write it back into fcsr
+	fld	ft0,  240(sp)		# floating load: FP registers back
 	fld	ft1,  248(sp)
 	fld	ft2,  256(sp)
 	fld	ft3,  264(sp)
@@ -113,7 +117,7 @@ trap_func:
 	fld	ft10, 384(sp)
 	fld	ft11, 392(sp)
 
-	ld	ra,    0(sp)
+	ld	ra,    0(sp)		# integer registers back
 	ld	gp,    8(sp)
 	ld	tp,   16(sp)
 	ld	t0,   24(sp)
@@ -144,43 +148,48 @@ trap_func:
 	ld	t5,  224(sp)
 	ld	t6,  232(sp)
 
-	addi	sp, sp, TRAP_FRAME
-	mret
+	addi	sp, sp, TRAP_FRAME		# sp = sp + 416: give the stack space back
+	mret							# returns
 
 .global Reset_Handler
-.section .startup0
+.section .startup0, "ax", @progbits	# allocated + executable, placed first by the linker script
 .align 2
 
 /* Image header: jump, magic, image size, checksum (set by mkappsum) */
 image_header:
 	j	Reset_Handler
-	.ascii	"AWHL"
-	.4byte	__image_size
-	.4byte	0
+	.ascii	"AWHL"			# 4 bytes of data: magic text, the bootloader checks it is a real app
+	.4byte	__image_size	# 4 bytes: image length (the linker fills in the number)
+	.4byte	0				# 4 bytes: checksum, written later by the mkappsum tool
 
 Reset_Handler:
+	/* interrupts off: entered from the bootloader, not only from reset */
+	csrw	mie, zero			# no interrupt source enabled
+	csrci	mstatus, 8			# mstatus.MIE = 0: interrupts globally off
+
 	/* invalidate I/D cache, BTB, BHT */
 	li	t0, 0x30013
-	csrs	0x7c2, t0
+	csrs	0x7c2, t0		# CSR 0x7C2 (mcor), set every bit that is 1 in t0
 
-	la	sp, __stack
+	/* Set the stack pointer */
+	la	sp, __stack			# __stack address from linker
 
-	la	t0, trap_func
-	csrw	mtvec, t0
+	la	t0, trap_func		# t0 = address of trap_func
+	csrw	mtvec, t0		# CSR write: mtvec = t0
 
 	/* FPU on */
-	li	t0, (1 << 13)
-	csrs	mstatus, t0
-	fscsr	zero
+	li	t0, (1 << 13)		# t0 set bit 13
+	csrs	mstatus, t0		# set bit 13 in mstatus
+	fscsr	zero			# floating-point CSR = 0
 
 	/* clear .bss */
-	la	t0, __bss_start__
-	la	t1, __bss_end__
+	la	t0, __bss_start__	# t0 = start of .bss (pointer)
+	la	t1, __bss_end__		# t1 = end of .bss
 clear_bss_loop:
-	bgeu	t0, t1, clear_bss_done
-	sw	zero, 0(t0)
-	addi	t0, t0, 4
-	j	clear_bss_loop
+	bgeu	t0, t1, clear_bss_done	# if t0 >= t1 (unsigned): done, jump out
+	sd	zero, 0(t0)					# store doubleword: 64-bit 0 (start and end 8-byte aligned in the linker scripts)
+	addi	t0, t0, 8				# t0 = t0 + 8 (next doubleword)
+	j	clear_bss_loop				# jump back to the start of the loop
 clear_bss_done:
 
 	/* clear .ramnc */
@@ -188,9 +197,13 @@ clear_bss_done:
 	la	t1, __ramnc_end__
 clear_ramnc_loop:
 	bgeu	t0, t1, clear_ramnc_done
-	sd	zero, 0(t0)
+	sd	zero, 0(t0)			# store double word .ramnc is 64-byte aligned
 	addi	t0, t0, 8
 	j	clear_ramnc_loop
 clear_ramnc_done:
 
-	call	board_start
+	call	board_start		# jump to the C function board_start; ra = address of the next instruction; pc = board_start
+
+	/* board_start() / main() must not return: stop here */
+1:	wfi						# wait for interrupt: sleep, low power
+	j	1b					# and loop forever (1b = label 1 backward)
