@@ -1,4 +1,11 @@
+# main(): application/main.c, or with CONFIG_USE_SCHEDULER=y scheduler/main_scheduler.c
+ifeq ($(CONFIG_USE_SCHEDULER),y)
+SRC +=	$(SRC_DIR)/application/scheduler/main_scheduler.c
+SRC +=	$(SRC_DIR)/application/scheduler/scheduler.c
+SRC +=	$(SRC_DIR)/application/scheduler/switch.s
+else
 SRC +=	$(SRC_DIR)/application/main.c
+endif
 SRC-$(CONFIG_USE_USB) +=	$(SRC_DIR)/application/hid_app.c
 SRC +=	$(SRC_DIR)/application/console_task.c
 SRC +=	$(SRC_DIR)/application/command.c
@@ -14,6 +21,7 @@ SRC-$(CONFIG_USE_WALLPAPER) +=	$(SRC_DIR)/application/wallpaper/wallpaper.S
 # .incbin is invisible to -MMD: rebuild when the picture changes
 $(BUILD_DIR)/$(SRC_DIR)/application/wallpaper/wallpaper.S.o: $(SRC_DIR)/application/wallpaper/wallpaper.bgra
 
+INC +=	$(SRC_DIR)/application/scheduler/
 INC +=	$(SRC_DIR)/application/doom/
 INC +=	$(SRC_DIR)/application/wallpaper/
 INC +=	$(SRC_DIR)/application

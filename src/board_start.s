@@ -29,14 +29,17 @@
  */
 
 
-/* Trap frame: integer regs 0..232, FP regs 240..392, fcsr 400 */
-.equ TRAP_FRAME, 416 # constant: 416 bytes for the saved registers
+/* Trap frame: integer regs 0..232, FP regs 240..392, fcsr 400, mepc 408,
+ * mstatus 416, 424 unused (16-byte alignment). mepc/mstatus are per trap:
+ * the scheduler may run other tasks (with their own traps) before this
+ * trap returns. */
+.equ TRAP_FRAME, 432 # constant: 432 bytes for the saved registers
 
 /* mtvec direct mode: handler address 4-byte aligned (low 2 bits = mode) */
 .section .text.trap, "ax", @progbits
 .align 2
 trap_func:
-	addi	sp, sp, -TRAP_FRAME		# sp = sp - 416: reserve 416 bytes on the stack
+	addi	sp, sp, -TRAP_FRAME		# sp = sp - 432: reserve 432 bytes on the stack
 
 	sd	ra,    0(sp)		# store doubleword: write 64-bit ra to address sp+0
 	sd	gp,    8(sp)		# gp to sp+8
@@ -91,9 +94,17 @@ trap_func:
 	fsd	ft11, 392(sp)
 	frcsr	t0				# read FP control/status register (fcsr) into t0
 	sd	t0,   400(sp)
+	csrr	t0, mepc		# where this trap returns to
+	sd	t0,   408(sp)
+	csrr	t0, mstatus		# MPIE/MPP of this trap
+	sd	t0,   416(sp)
 
-	call	handle_trap		# calls the C function handle_trap
+	call	handle_trap		# calls the C function handle_trap (may switch tasks)
 
+	ld	t0,   416(sp)
+	csrw	mstatus, t0		# this trap's MPIE/MPP back (MIE stays 0 until mret)
+	ld	t0,   408(sp)
+	csrw	mepc, t0			# this trap's return address back
 	ld	t0,   400(sp)		# load doubleword from sp+400
 	fscsr	t0				# write it back into fcsr
 	fld	ft0,  240(sp)		# floating load: FP registers back
@@ -148,7 +159,7 @@ trap_func:
 	ld	t5,  224(sp)
 	ld	t6,  232(sp)
 
-	addi	sp, sp, TRAP_FRAME		# sp = sp + 416: give the stack space back
+	addi	sp, sp, TRAP_FRAME		# sp = sp + 432: give the stack space back
 	mret							# returns
 
 .global Reset_Handler

@@ -12,6 +12,8 @@ Datasheets and manuals are attached to the [docs release](https://github.com/yly
 ## RISC-V
 - [Unprivileged ISA (20240411)](https://github.com/ylyamin/allwinner_d1_hal/releases/download/docs/unpriv-isa-asciidoc_20240411.pdf)
 - [Privileged ISA (20240411)](https://github.com/ylyamin/allwinner_d1_hal/releases/download/docs/priv-isa-asciidoc_20240411.pdf)
+- [Assembly Programmer's Manual](https://github.com/ylyamin/allwinner_d1_hal/releases/download/docs/riscv-asm.pdf) register ABI names, pseudo-instructions, directives
+- [Calling Convention](https://github.com/ylyamin/allwinner_d1_hal/releases/download/docs/riscv-calling.pdf) caller/callee-saved registers, argument passing, stack
 
 ## ClockworkPi DevTerm / uConsole
 - [Mainboard V3.14 schematic](https://github.com/ylyamin/allwinner_d1_hal/releases/download/docs/clockwork_Mainboard_V3.14_V5_Schematic.pdf)

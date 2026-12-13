@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * File: scheduler.c
+ * Author: ylyamin
+ * Simple preemptive round-robin scheduler, all tasks in M-mode.
+ *
+ * Tick: CLINT machine timer (mtime 24 MHz, mtimecmp), interrupt every
+ * TICK_MS. The tick only asks for a switch (need_switch); the switch itself
+ * happens when the interrupt is finished (irq_exit_assign hook), still
+ * inside the interrupted task's trap:
+ *
+ *   task A running ──timer──► trap_func: all regs + mepc/mstatus on A's stack
+ *                              handle_trap → scheduler_tick (mtimecmp += tick)
+ *                              exit hook → schedule → switch_context(A, B)
+ *                                 ra, s0-s11, fs0-fs11 on A's stack, A->sp saved
+ *                                 sp = B->sp, B's registers back, ret into B
+ *   task B continues where it stopped (in its own trap exit or task_yield)
+ *
+ * Task 0 "main" is the code that called scheduler_start() (main loop), it
+ * keeps the boot stack. Other tasks get a stack from the heap.
+ */
+#include <config.h>
+#include <platform.h>
+#include <stdlib.h>
+#include <string.h>
+#include <log.h>
+#include <ccu.h>
+#include <irq.h>
+#include "scheduler.h"
+
+/* Switch frame of switch.s: 26 words = 208 bytes */
+#define SWITCH_FRAME_WORDS  26
+#define SF_RA               0       /* where the task continues */
+#define SF_S0               1       /* new task: function (task_start calls s0) */
+#define SF_S1               2       /* new task: argument */
+
+#define TIMER_HZ            24000000UL              /* CLINT mtime clock */
+#define TICK                (TIMER_HZ / 1000 * TICK_MS)
+
+enum { TASK_UNUSED, TASK_READY, TASK_DEAD };
+
+struct task {
+	uintptr_t sp;           /* saved sp, points to the switch frame while not running */
+	int state;
+	const char *name;
+	uint8_t *stack;         /* heap; NULL for task 0 (boot stack) */
+	uint32_t runs;          /* times switched in */
+};
+
+static struct task tasks[TASKS_MAX];
+static struct task *current;            /* the running task */
+static volatile int need_switch;        /* set by the tick, done at interrupt exit */
+static volatile uint32_t ticks;
+static uint64_t next_tick;              /* mtime of the next tick */
+
+void switch_context(uintptr_t *prev_sp, uintptr_t *next_sp);   /* switch.s */
+void task_start(void);                                          /* switch.s */
+
+/*
+ * CLINT timer
+ */
+
+/* mtimecmp is 64 bit in two 32-bit registers: keep the high half at max
+ * while the low half changes, so no early match in between */
+static void mtimecmp_set(uint64_t t)
+{
+	CLINT->mtimecmphi = 0xFFFFFFFF;
+	CLINT->mtimecmplo = (uint32_t)t;
+	CLINT->mtimecmphi = (uint32_t)(t >> 32);
+}
+
+/* Machine timer interrupt: next tick, ask for a switch */
+static void scheduler_tick(void)
+{
+	uint64_t now = csr_read_time();
+
+	ticks++;
+	next_tick += TICK;
+	if (next_tick <= now)           /* ticks missed (long interrupt): skip them */
+		next_tick = now + TICK;
+	mtimecmp_set(next_tick);        /* also clears the pending interrupt */
+	need_switch = 1;
+}
+
+/*
+ * Scheduler
+ */
+
+/* Next READY task after the current one (round robin), switch to it.
+ * Interrupts must be off. */
+static void schedule(void)
+{
+	struct task *prev = current, *next = NULL;
+	int i = prev - tasks;
+
+	for (int n = 1; n <= TASKS_MAX; n++) {
+		struct task *t = &tasks[(i + n) % TASKS_MAX];
+		if (t->state == TASK_READY) {
+			next = t;
+			break;
+		}
+	}
+	if (!next || next == prev)
+		return;
+
+	current = next;
+	next->runs++;
+	switch_context(&prev->sp, &next->sp);
+	/* prev continues here when it is picked again */
+}
+
+/* End of every interrupt (irq_exit_assign): preempt if the tick asked */
+static void scheduler_irq_exit(void)
+{
+	if (need_switch) {
+		need_switch = 0;
+		schedule();
+	}
+}
+
+void scheduler_start(void)
+{
+	current = &tasks[0];
+	current->name = "main";
+	current->state = TASK_READY;
+	current->runs = 1;
+
+	irq_assign(IRQ_M_TIMER, scheduler_tick);
+	irq_exit_assign(scheduler_irq_exit);
+
+	next_tick = csr_read_time() + TICK;
+	mtimecmp_set(next_tick);
+	irq_enable(IRQ_M_TIMER);                /* mie.MTIE = 1: machine timer interrupt on */
+	LOG_I("scheduler: %d tasks max, tick %d ms", TASKS_MAX, TICK_MS);
+}
+
+int create_task(const char *name, void (*fn)(void *), void *arg)
+{
+	/* interrupts off: the task table and the heap are shared */
+	uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
+	struct task *t = NULL;
+	int id;
+
+	for (id = 1; id < TASKS_MAX; id++) {
+		if (tasks[id].state != TASK_READY) {
+			t = &tasks[id];
+			break;
+		}
+	}
+	if (t) {
+		free(t->stack);             /* dead task: its stack is free now */
+		t->stack = aligned_alloc(16, TASK_STACK_SIZE);
+	}
+	if (!t || !t->stack) {
+		csr_set_bits_mstatus(mie);
+		LOG_E("create_task %s: no free slot or memory", name);
+		return -1;
+	}
+
+	/* fake switch frame at the top of the new stack: the first switch_context
+	 * into this task "restores" it and ret jumps to task_start */
+	uintptr_t *sp = (uintptr_t *)(t->stack + TASK_STACK_SIZE) - SWITCH_FRAME_WORDS;
+	memset(sp, 0, SWITCH_FRAME_WORDS * sizeof(uintptr_t));
+	sp[SF_RA] = (uintptr_t)task_start;
+	sp[SF_S0] = (uintptr_t)fn;
+	sp[SF_S1] = (uintptr_t)arg;
+
+	t->sp = (uintptr_t)sp;
+	t->name = name;
+	t->runs = 0;
+	t->state = TASK_READY;          /* picked from the next switch on */
+
+	csr_set_bits_mstatus(mie);
+	return id;
+}
+
+void task_yield(void)
+{
+	uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
+
+	need_switch = 0;
+	schedule();
+	csr_set_bits_mstatus(mie);      /* back in this task: interrupts as before */
+}
+
+void task_sleep_ms(unsigned long ms)
+{
+	unsigned long t = get_time_ms();
+
+	while (get_time_ms() - t < ms)
+		task_yield();
+}
+
+void task_exit(void)
+{
+	csr_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK);
+	if (current != &tasks[0])
+		current->state = TASK_DEAD;     /* stack freed when the slot is reused */
+	schedule();                         /* a dead task is never picked again */
+	while (1)
+		;
+}
+
+void scheduler_ps(void)
+{
+	static const char *state_names[] = { "unused", "ready", "dead" };
+
+	small_printf("tick %d ms, ticks %d, running: %s\n", TICK_MS, (int)ticks, current->name);
+	small_printf(" id     name  state   runs\n");
+	for (int i = 0; i < TASKS_MAX; i++) {
+		if (tasks[i].state == TASK_UNUSED)
+			continue;
+		small_printf("%3d %8s %6s %6d\n", i, tasks[i].name,
+			     state_names[tasks[i].state], (int)tasks[i].runs);
+	}
+}

@@ -6,6 +6,7 @@
 #include "platform.h"
 #include "log.h"
 #include "uart.h"
+#include "irq.h"
 
 #define IRQ_NUM_MIN 16
 #define IRQ_NUM_MAX 223
@@ -53,6 +54,14 @@ static const char * exception_names[] = {
 static void (*irq_handlers_array[IRQ_NUM_MAX])(void) = {0};
 
 void handle_interrupt(uint64_t mcause);
+void dummy_irq_handler(void);
+
+static void (*exit_hook)(void);        /* after each interrupt */
+
+void irq_exit_assign(void (*func)(void))
+{
+	exit_hook = func;
+}
 
 /* Exception report without printf: tfp_format may itself be what trapped,
  * so write straight to the UART */
@@ -104,10 +113,24 @@ void handle_trap(void)
 	}
 
 	in_trap = 0;
+
+	/* interrupt done: a scheduler may switch to another task here; this
+	 * task resumes later from this point and returns through trap_func */
+	if (exit_hook)
+		exit_hook();
 }
 
 void handle_interrupt(uint64_t mcause) {
-	if((mcause & ~(1UL << 63)) == 11) 	// An external HW interrupt in M-mode
+	uint64_t cause = mcause & ~(1UL << 63);
+
+	if (cause != IRQ_M_EXT && cause < IRQ_NUM_MIN)	// CPU-local: timer, software
+	{
+		if (irq_handlers_array[cause] != dummy_irq_handler)
+			irq_handlers_array[cause]();	// timer handler must move mtimecmp
+		else
+			csr_clr_bits_mie(BV(cause));	// no handler: off, or it fires forever
+	}
+	else if(cause == IRQ_M_EXT) 	// An external HW interrupt in M-mode (PLIC)
 	{
 		uint64_t val = csr_read_mip();
 		csr_write_mip(val & (uint64_t)(mcause & ~(1UL << 63)));
@@ -128,12 +151,17 @@ void handle_interrupt(uint64_t mcause) {
 }
 
 /*
- * PLIC
+ * irq < 16: CPU-local interrupt (mcause code, bit in mie), e.g. IRQ_M_TIMER
+ * irq >= 16: PLIC source (device)
  */
 
 void irq_enable(int irq)
 {
 	tfp_printf("irq_enable %d\n", irq);
+	if (irq < IRQ_NUM_MIN) {
+		csr_set_bits_mie(BV(irq));
+		return;
+	}
 	PLIC->PLIC_IP_REGn[irq / 32] |= (1 << (irq % 32));
 	PLIC->PLIC_PRIO_REGn[irq] = 1;
 	PLIC->PLIC_MIE_REGn[irq / 32] |= (1 << (irq % 32));
@@ -142,12 +170,17 @@ void irq_enable(int irq)
 void irq_disable(int irq)
 {
 	tfp_printf("irq_disable %d\n", irq);
+	if (irq < IRQ_NUM_MIN) {
+		csr_clr_bits_mie(BV(irq));
+		return;
+	}
 	PLIC->PLIC_MIE_REGn[irq / 32] &= ~(1 << (irq % 32));
 }
 
 void irq_assign(int irq, void (*func)(void))
 {
-	if(irq > IRQ_NUM_MIN && irq < IRQ_NUM_MAX)
+	if((irq >= 0 && irq < IRQ_NUM_MIN && irq != IRQ_M_EXT) ||
+	   (irq > IRQ_NUM_MIN && irq < IRQ_NUM_MAX))
 		irq_handlers_array[irq] = func;
 	else
 		tfp_printf("Unknown irq: %d\n",irq);

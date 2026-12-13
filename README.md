@@ -15,7 +15,7 @@ Register-level C library, no libc, no dependencies: a small, readable base for y
 - SD card support
 - DMA, D-cache, timers, thermal sensor
 - UART, GPIO, PWM, SPI, I2C, AXP228 PMIC
-- Own lightweight bootloader
+- Own lightweight bootloader and scheduler
 
 ## Tested hardware
 - [ClockworkPi DevTerm R-01](https://www.clockworkpi.com/home-devterm)
@@ -35,7 +35,7 @@ Console on UART: 115200 8N1, `sudo screen /dev/ttyUSB0 115200`, type `help`.
 ### Environment
 1. Ubuntu 22.04 x64:
 ```sh
-sudo apt install git make build-essential pkg-config libusb-1.0-0-dev libncurses5-dev unzip screen
+sudo apt install git wget unzip make gcc libc6-dev pkg-config libusb-1.0-0-dev screen
 ```
 2. Windows with Ubuntu in a virtual machine and the repository in a shared folder:
 ```sh
@@ -44,6 +44,8 @@ sudo mkdir /mnt/hgfs/
 sudo vmhgfs-fuse .host:/share /mnt/hgfs/ -o allow_other -o uid=1000
 # /etc/fstab
 .host:/ /mnt/hgfs/  fuse.vmhgfs-fuse  defaults,allow_other,uid=1000 0 0
+# in Windows:
+net stop "VMware NAT Service" && net start "VMware NAT Service"
 ```
 
 ### Toolchain
@@ -64,7 +66,7 @@ CONFIG_SOC_D1H=y            # D1H | D1S
 CONFIG_PLATFORM_DEVTERM=y   # DEVTERM | UCONSOLE | SIPEED
 CONFIG_LCD_MIPI=y           # LVDS | MIPI | RGB
 ```
-Options can be overridden on the command line, e.g. `make CONFIG_LCD_MIPI= CONFIG_LCD_RGB=y`.
+Options can be overridden on the command line, e.g. `make CONFIG_LCD_MIPI= CONFIG_LCD_RGB=y` or by copy config `make CONFIG_MK=src/config_test.mk`.
 ```sh
 make submodules     # clone external sources
 make                # build application
@@ -77,7 +79,7 @@ make clean          # remove build output
 ```
 
 ## Debugging
-GDB over JTAG used special hardware "Sipeed RV-Debugger Plus" with [T-Head CKLink firmware](https://github.com/bouffalolab/bouffalo_sdk/tree/master/tools/cklink_firmware). On D1H the JTAG pins are shared with the [SD card pins](https://linux-sunxi.org/JTAG), need to connect JTAG through a MicroSD breakout board.
+GDB over JTAG used special hardware "Sipeed RV-Debugger Plus" with [T-Head CKLink firmware](https://github.com/bouffalolab/bouffalo_sdk/tree/master/tools/cklink_firmware). T-Head-DebugServer connect C906 with GDB. On D1H the JTAG pins are shared with the [SD card pins](https://linux-sunxi.org/JTAG), need to connect JTAG through a MicroSD breakout board.
 
 Flash the CKLink firmware: hold the boot button on the debugger, plug it into USB, then:
 ```sh

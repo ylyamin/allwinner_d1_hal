@@ -16,6 +16,9 @@
 #ifdef CONFIG_USE_AUDIO
 #include <audio.h>
 #endif
+#ifdef CONFIG_USE_SCHEDULER
+#include <scheduler.h>
+#endif
 
 void cmd_help(void);
 extern void logo(void);
@@ -36,6 +39,9 @@ commands_t commands[] = {
     {.cmd = "twi",      .hlp = "TWI0 bus scan", .func = twi_test, },
 #ifdef CONFIG_USE_SMHC
     {.cmd = "sd",       .hlp = "SD card init + read test", .func = smhc_test, },
+#endif
+#ifdef CONFIG_USE_SCHEDULER
+    {.cmd = "ps",       .hlp = "task list", .func = scheduler_ps, },
 #endif
 #ifdef CONFIG_USE_AUDIO
     {.cmd = "beep",     .hlp = "audio 1 kHz test", .func = audio_test, },

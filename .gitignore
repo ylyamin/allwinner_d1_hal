@@ -4,3 +4,4 @@ build
 toolchain
 debugger
 image/*.img
+src/config_test.mk
