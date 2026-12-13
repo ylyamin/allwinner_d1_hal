@@ -38,7 +38,9 @@
 #define TIMER_HZ            24000000UL              /* CLINT mtime clock */
 #define TICK                (TIMER_HZ / 1000 * TICK_MS)
 
-enum { TASK_UNUSED, TASK_READY, TASK_DEAD };
+#define LOAD_TICKS          (1000 / TICK_MS)        /* CPU load period: 1 s */
+
+enum { TASK_UNUSED, TASK_READY, TASK_SLEEPING, TASK_DEAD };
 
 struct task {
 	uintptr_t sp;           /* saved sp, points to the switch frame while not running */
@@ -46,13 +48,20 @@ struct task {
 	const char *name;
 	uint8_t *stack;         /* heap; NULL for task 0 (boot stack) */
 	uint32_t runs;          /* times switched in */
+	uint64_t wake_at;       /* SLEEPING: mtime to become READY */
 };
 
 static struct task tasks[TASKS_MAX];
 static struct task *current;            /* the running task */
+static struct task *idle;               /* task 0 after scheduler_start(), NULL before */
 static volatile int need_switch;        /* set by the tick, done at interrupt exit */
 static volatile uint32_t ticks;
 static uint64_t next_tick;              /* mtime of the next tick */
+
+/* CPU load: idle time (mtime units) per LOAD_TICKS ticks */
+static volatile uint64_t idle_time;     /* idle time in the current period */
+static uint64_t load_start;             /* mtime the current period started */
+static volatile int cpu_load = -1;      /* % of the last period, -1: not measured yet */
 
 void switch_context(uintptr_t *prev_sp, uintptr_t *next_sp);   /* switch.s */
 void task_start(void);                                          /* switch.s */
@@ -80,7 +89,14 @@ static void scheduler_tick(void)
 	if (next_tick <= now)           /* ticks missed (long interrupt): skip them */
 		next_tick = now + TICK;
 	mtimecmp_set(next_tick);        /* also clears the pending interrupt */
-	need_switch = 1;
+	need_switch = 1;                /* also wakes sleepers whose time came */
+
+	if (ticks % LOAD_TICKS == 0) {  /* every second: load = not idle */
+		uint64_t period = now - load_start;
+		cpu_load = 100 - (int)(idle_time * 100 / period);
+		idle_time = 0;
+		load_start = now;
+	}
 }
 
 /*
@@ -88,19 +104,27 @@ static void scheduler_tick(void)
  */
 
 /* Next READY task after the current one (round robin), switch to it.
- * Interrupts must be off. */
+ * Sleepers whose time came become READY. The idle task only when no other
+ * task is READY. Interrupts must be off. */
 static void schedule(void)
 {
 	struct task *prev = current, *next = NULL;
+	uint64_t now = csr_read_time();
 	int i = prev - tasks;
 
-	for (int n = 1; n <= TASKS_MAX; n++) {
+	for (int n = 1; n <= TASKS_MAX; n++) {      /* prev itself is checked last */
 		struct task *t = &tasks[(i + n) % TASKS_MAX];
+		if (t == idle)
+			continue;
+		if (t->state == TASK_SLEEPING && (int64_t)(now - t->wake_at) >= 0)
+			t->state = TASK_READY;
 		if (t->state == TASK_READY) {
 			next = t;
 			break;
 		}
 	}
+	if (!next)
+		next = idle;                /* nothing to do (NULL before start) */
 	if (!next || next == prev)
 		return;
 
@@ -132,13 +156,35 @@ void scheduler_init(void)
 	irq_exit_assign(scheduler_irq_exit);
 }
 
-/* Preemption on: CLINT tick every TICK_MS */
+/* Preemption on (CLINT tick every TICK_MS), then task 0 becomes the idle
+ * task: runs only when no other task is READY, sleeps in wfi. Never returns. */
 void scheduler_start(void)
 {
 	next_tick = csr_read_time() + TICK;
+	load_start = csr_read_time();
 	mtimecmp_set(next_tick);
 	irq_enable(IRQ_M_TIMER);                /* mie.MTIE = 1: machine timer interrupt on */
 	LOG_I("scheduler: %d tasks max, tick %d ms", TASKS_MAX, TICK_MS);
+
+	current->name = "idle";
+	idle = current;
+	task_yield();                           /* others first */
+
+	while (1) {
+		/* interrupts off around wfi: wfi still wakes on a pending interrupt,
+		 * and the time is measured before the interrupt runs other tasks */
+		csr_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK);
+		uint64_t t = csr_read_time();
+		__asm__ __volatile__("wfi");        /* CPU sleeps until an interrupt */
+		idle_time += csr_read_time() - t;
+		csr_set_bits_mstatus(MSTATUS_MIE_BIT_MASK);   /* the interrupt runs now */
+		task_yield();
+	}
+}
+
+int scheduler_cpu_load(void)
+{
+	return cpu_load;
 }
 
 int create_task(const char *name, void (*fn)(void *), void *arg)
@@ -149,7 +195,7 @@ int create_task(const char *name, void (*fn)(void *), void *arg)
 	int id;
 
 	for (id = 1; id < TASKS_MAX; id++) {
-		if (tasks[id].state != TASK_READY) {
+		if (tasks[id].state == TASK_UNUSED || tasks[id].state == TASK_DEAD) {
 			t = &tasks[id];
 			break;
 		}
@@ -190,12 +236,19 @@ void task_yield(void)
 	csr_set_bits_mstatus(mie);      /* back in this task: interrupts as before */
 }
 
+/* SLEEPING until mtime reaches wake_at: not picked until then. Woken by the
+ * next schedule() after that time, at the latest by the next tick. */
 void task_sleep_ms(unsigned long ms)
 {
-	unsigned long t = get_time_ms();
+	uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
 
-	while (get_time_ms() - t < ms)
-		task_yield();
+	if (current != idle) {
+		current->wake_at = csr_read_time() + (uint64_t)ms * (TIMER_HZ / 1000);
+		current->state = TASK_SLEEPING;
+	}
+	need_switch = 0;
+	schedule();
+	csr_set_bits_mstatus(mie);
 }
 
 void task_exit(void)
@@ -232,14 +285,15 @@ void mutex_unlock(struct mutex *m)
 
 void scheduler_ps(void)
 {
-	static const char *state_names[] = { "unused", "ready", "dead" };
+	static const char *state_names[] = { "unused", "ready", "sleep", "dead" };
 
-	small_printf("tick %d ms, ticks %d, running: %s\n", TICK_MS, (int)ticks, current->name);
-	small_printf(" id     name  state   runs\n");
+	small_printf("tick %d ms, ticks %d, CPU load %d%%, running: %s\n",
+		     TICK_MS, (int)ticks, cpu_load, current->name);
+	small_printf(" id      name  state   runs\n");
 	for (int i = 0; i < TASKS_MAX; i++) {
 		if (tasks[i].state == TASK_UNUSED)
 			continue;
-		small_printf("%3d %8s %6s %6d\n", i, tasks[i].name,
+		small_printf("%3d %9s %6s %6d\n", i, tasks[i].name,
 			     state_names[tasks[i].state], (int)tasks[i].runs);
 	}
 }

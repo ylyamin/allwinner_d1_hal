@@ -41,6 +41,8 @@ struct mutex display_mutex;
 
 static volatile int tasks_ready;        /* tasks done with their init */
 
+#define LOOP_MS  TICK_MS                 /* loops run about every tick (10 ms) */
+
 static void console_task(void *arg);
 static void statusbar_task(void *arg);
 static void display_task(void *arg);
@@ -68,15 +70,14 @@ int main(void)
 	while (tasks_ready < tasks)     /* let each task run its init */
 		task_yield();
 
-	scheduler_start();              /* preemption on */
-
-	while (1)                       /* idle */
-		task_yield();
+	scheduler_start();              /* preemption on, this task becomes "idle": never returns */
+	return 0;
 }
 
 /*
- * Tasks: init, then loop. Each loop round ends with a yield, so the others
- * run at once; the tick only takes the CPU from a task that does not yield.
+ * Tasks: init, then loop. Each loop round sleeps LOOP_MS, so the CPU sleeps
+ * in the idle task when there is nothing to do (CPU load in the status bar);
+ * the tick only takes the CPU from a task that does not sleep or yield.
  */
 
 static void console_task(void *arg)
@@ -89,7 +90,7 @@ static void console_task(void *arg)
 		mutex_lock(&display_mutex);
 		console_render();           /* G2D fill when scrolling */
 		mutex_unlock(&display_mutex);
-		task_yield();
+		task_sleep_ms(LOOP_MS);
 	}
 }
 
@@ -122,7 +123,7 @@ static void display_task(void *arg)
 		mutex_lock(&display_mutex);
 		display_task_exec();        /* G2D compose/rotate, display engine commit */
 		mutex_unlock(&display_mutex);
-		task_yield();
+		task_sleep_ms(LOOP_MS);
 	}
 }
 
@@ -138,10 +139,10 @@ static void command_task(void *arg)
 	while (1) {
 		console_command_handler();  /* runs commands, "doom" returns when it ends */
 #ifdef CONFIG_USE_DOOM
-		if (i++ == 100)
+		if (i++ == 200)
 			run_command("doom");
 #endif
-		task_yield();
+		task_sleep_ms(LOOP_MS);
 	}
 }
 
@@ -154,7 +155,7 @@ static void usb_task(void *arg)
 
 	while (1) {
 		usb_task_exec();
-		task_yield();
+		task_sleep_ms(LOOP_MS);
 	}
 }
 #endif

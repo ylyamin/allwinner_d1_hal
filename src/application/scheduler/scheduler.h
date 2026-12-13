@@ -15,15 +15,19 @@
 
 /* Current code becomes task 0 "main"; tasks switch only when they yield */
 void scheduler_init(void);
-/* Preemption on: CLINT tick every TICK_MS */
+/* Preemption on (CLINT tick every TICK_MS); task 0 becomes the idle task
+ * (runs when no other task is ready, sleeps in wfi). Never returns. */
 void scheduler_start(void);
+
+/* % of the last second the CPU was not idle, -1 before the first second */
+int  scheduler_cpu_load(void);
 
 /* New task running fn(arg); returns task id, -1 if no free slot / memory.
  * Call from task context (not from an interrupt). */
 int  create_task(const char *name, void (*fn)(void *), void *arg);
 
 void task_yield(void);                /* give the CPU to the next task */
-void task_sleep_ms(unsigned long ms); /* yield until ms have passed */
+void task_sleep_ms(unsigned long ms); /* not run for ms (woken at a tick: up to +TICK_MS) */
 void task_exit(void);                 /* end the current task */
 
 void scheduler_ps(void);              /* task list, console command "ps" */

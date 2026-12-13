@@ -18,6 +18,9 @@
 #include <display_task.h>
 #include <thermal.h>
 #include <axp228.h>
+#ifdef CONFIG_USE_SCHEDULER
+#include <scheduler.h>
+#endif
 #ifdef CONFIG_USE_AUDIO
 #include <audio.h>
 #endif
@@ -297,7 +300,15 @@ void statusbar(void)
     t = get_time_ms();
 
     int num1,num2;
-    char str_out1[20], str_out2[40];
+    char str_out1[20], str_out2[64];
+    char vol[12] = "", cpu[12] = "";
+
+#ifdef CONFIG_USE_AUDIO
+    tfp_sprintf(vol, " Vol:%3d%%", audio_volume_get());
+#endif
+#ifdef CONFIG_USE_SCHEDULER
+    tfp_sprintf(cpu, " CPU:%3d%%", scheduler_cpu_load());   /* not idle, last second */
+#endif
 
 #if defined(CONFIG_PLATFORM_DEVTERM) || defined(CONFIG_PLATFORM_UCONSOLE)
     int bat = axp_battery_get_soc(TWI0);
@@ -308,12 +319,9 @@ void statusbar(void)
     thermal_get_temp(&temp);
 
     num1 = tfp_sprintf(str_out1, "AWH Terminal");
-#ifdef CONFIG_USE_AUDIO
-    num2 = tfp_sprintf(str_out2, "Vol:%3d%% BL:%3d%% Tem:%2dC Bat:%3d%%",
-                       audio_volume_get(), LCD_bl_get(), temp, bat);
-#else
-    num2 = tfp_sprintf(str_out2, "BL:%3d%% Tem:%2dC Bat:%3d%%", LCD_bl_get(), temp, bat);
-#endif
+    /* Disp: 80% Vol: 50% CPU:  7% Tem:45C Bat: 90% (Vol, CPU if built in) */
+    num2 = tfp_sprintf(str_out2, "Disp:%3d%%%s%s Tem:%2dC Bat:%3d%%",
+                       LCD_bl_get(), vol, cpu, temp, bat);
 
     /* one line of col_num chars: title left, status right, clipped to the screen
      * (Sipeed 272 px: 15 chars, status wins over title) */
