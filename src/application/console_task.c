@@ -164,11 +164,25 @@ void console_clean_row(uint32_t shift_x, uint32_t shift_y)
         console_fill(console_framebuffer, offset_x, offset_y, cw, ch_size);
 }
 
+/* Interrupts off around a FIFO write: several writers (tasks, USB, UART)
+ * must not be preempted between taking the slot and moving the index */
+static inline uint64_t fifo_lock(void)
+{
+    return csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
+}
+
+static inline void fifo_unlock(uint64_t mie)
+{
+    csr_set_bits_mstatus(mie);
+}
+
 void console_string_buf_write(uint8_t ch)
 {
+    uint64_t mie = fifo_lock();
     uint8_t * write_addr = fifo_get_write_addr(&console_string_buf_fifo);
     *write_addr = ch;
     fifo_write_done(&console_string_buf_fifo);
+    fifo_unlock(mie);
 }
 
 uint8_t console_string_buf_read(void)
@@ -389,9 +403,11 @@ void console_task_inputs_init(void)
 
 void keyboard_write(uint8_t ch)
 {
+    uint64_t mie = fifo_lock();
     uint8_t * write_addr = fifo_get_write_addr(&keyboard_fifo);
     *write_addr = ch;
     fifo_write_done(&keyboard_fifo);
+    fifo_unlock(mie);
 }
 
 uint8_t keyboard_read(void)
@@ -403,9 +419,11 @@ uint8_t keyboard_read(void)
 
 void joystick_write(uint8_t ch)
 {
+    uint64_t mie = fifo_lock();
     uint8_t * write_addr = fifo_get_write_addr(&joystick_fifo);
     *write_addr = ch;
     fifo_write_done(&joystick_fifo);
+    fifo_unlock(mie);
 }
 
 uint8_t joystick_read(void)

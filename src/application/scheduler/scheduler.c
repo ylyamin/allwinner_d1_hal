@@ -16,8 +16,9 @@
  *                                 sp = B->sp, B's registers back, ret into B
  *   task B continues where it stopped (in its own trap exit or task_yield)
  *
- * Task 0 "main" is the code that called scheduler_start() (main loop), it
- * keeps the boot stack. Other tasks get a stack from the heap.
+ * Task 0 "main" is the code that called scheduler_init(), it keeps the boot
+ * stack. Other tasks get a stack from the heap. The tick (preemption) runs
+ * from scheduler_start() on.
  */
 #include <config.h>
 #include <platform.h>
@@ -118,7 +119,9 @@ static void scheduler_irq_exit(void)
 	}
 }
 
-void scheduler_start(void)
+/* Current code becomes task 0. Tasks switch only when they yield (no tick
+ * yet): created tasks run in creation order, e.g. their inits in sequence */
+void scheduler_init(void)
 {
 	current = &tasks[0];
 	current->name = "main";
@@ -127,7 +130,11 @@ void scheduler_start(void)
 
 	irq_assign(IRQ_M_TIMER, scheduler_tick);
 	irq_exit_assign(scheduler_irq_exit);
+}
 
+/* Preemption on: CLINT tick every TICK_MS */
+void scheduler_start(void)
+{
 	next_tick = csr_read_time() + TICK;
 	mtimecmp_set(next_tick);
 	irq_enable(IRQ_M_TIMER);                /* mie.MTIE = 1: machine timer interrupt on */
@@ -199,6 +206,28 @@ void task_exit(void)
 	schedule();                         /* a dead task is never picked again */
 	while (1)
 		;
+}
+
+/* Test and set with interrupts off: on one CPU no other task can run between
+ * reading "free" and writing "locked" */
+void mutex_lock(struct mutex *m)
+{
+	while (1) {
+		uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
+
+		if (!m->locked) {
+			m->locked = 1;
+			csr_set_bits_mstatus(mie);
+			return;
+		}
+		csr_set_bits_mstatus(mie);
+		task_yield();               /* let the owner run and unlock */
+	}
+}
+
+void mutex_unlock(struct mutex *m)
+{
+	m->locked = 0;
 }
 
 void scheduler_ps(void)

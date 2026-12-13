@@ -3,17 +3,31 @@
  * File: main_scheduler.c
  * Author: ylyamin
  * main() for CONFIG_USE_SCHEDULER=y, used instead of application/main.c:
- * the same start and main loop, the main loop runs as task 0 "main" next to
- * example tasks. Console command "ps" lists the tasks.
+ * every part of the main loop is its own task, with its init.
  *
- * Only task 0 uses console, LCD, USB, printf/LOG and malloc: these drivers
- * are not protected against two tasks at once.
+ *   task 0 "main"   start the tasks, then idle
+ *   "console"       console_task_init  | console_render: text -> console framebuffer
+ *   "statusbar"     statusbar_init     | statusbar: status line every 100 ms
+ *   "display"       wallpaper_init,    | display_task_exec: layers -> G2D -> LCD
+ *                   display_task_init  |
+ *   "command"       inputs init        | console_command_handler: keys -> commands
+ *                                      | (also "doom", which runs in this task)
+ *   "usb"           usb_task_init      | usb_task_exec: USB host, keys -> FIFOs
+ *
+ * Start: no tick until all inits are done, tasks switch only when they yield,
+ * so the inits run one after another in creation order (the order main.c
+ * had: display_task_init after console, statusbar, wallpaper). Then the
+ * CLINT tick starts (scheduler_start).
+ *
+ * Shared between tasks:
+ *   - G2D + display engine: display_mutex (console, statusbar, display, Doom)
+ *   - keyboard, joystick, console text FIFOs and the heap: interrupts off
+ *     for one write/allocation (console_task.c, heap.c)
  */
 #include <config.h>
 #include <platform.h>
 #include <log.h>
 #include <ccu.h>
-#include <led.h>
 #include <usb_task.h>
 #include <display_task.h>
 #include <console_task.h>
@@ -23,77 +37,124 @@
 #include <wallpaper.h>
 #include "scheduler.h"
 
-/*
- * Example tasks
- */
+struct mutex display_mutex;
 
-/* Never yields: only the timer tick takes the CPU away from it. Its "runs"
- * in ps grows while the console still answers: preemption works.
- * Costs half the CPU, remove it when not needed. */
-static void spin_task(void *arg)
-{
-	volatile uint32_t *count = arg;
+static volatile int tasks_ready;        /* tasks done with their init */
 
-	while (1)
-		(*count)++;
-}
-
-/* Status LED every 500 ms (Lichee RV; no LED on other boards) */
-static void blink_task(void *arg)
-{
-	int on = 0;
-
-	(void)arg;
-	led_init();
-	while (1) {
-		led_set(on ^= 1);
-		task_sleep_ms(500);
-	}
-}
-
-static volatile uint32_t spin_count;
+static void console_task(void *arg);
+static void statusbar_task(void *arg);
+static void display_task(void *arg);
+static void command_task(void *arg);
+#ifdef CONFIG_USE_USB
+static void usb_task(void *arg);
+#endif
 
 int main(void)
 {
+	int tasks = 0;
+
 	heap_init();
+	scheduler_init();               /* this code is task 0 "main" */
 
-	console_task_init();
-
-	statusbar_init();
-
-	wallpaper_init();
-
-	display_task_init();
-
-	console_task_inputs_init();
-
+	/* creation order = init order */
+	tasks += create_task("console", console_task, NULL) > 0;
+	tasks += create_task("statusbar", statusbar_task, NULL) > 0;
+	tasks += create_task("display", display_task, NULL) > 0;
+	tasks += create_task("command", command_task, NULL) > 0;
 #ifdef CONFIG_USE_USB
-	usb_task_init();
+	tasks += create_task("usb", usb_task, NULL) > 0;
 #endif
 
-	scheduler_start();      /* from here this main loop is task 0 "main" */
-	create_task("spin", spin_task, (void *)&spin_count);
-	create_task("blink", blink_task, NULL);
+	while (tasks_ready < tasks)     /* let each task run its init */
+		task_yield();
+
+	scheduler_start();              /* preemption on */
+
+	while (1)                       /* idle */
+		task_yield();
+}
+
+/*
+ * Tasks: init, then loop. Each loop round ends with a yield, so the others
+ * run at once; the tick only takes the CPU from a task that does not yield.
+ */
+
+static void console_task(void *arg)
+{
+	(void)arg;
+	console_task_init();
+	tasks_ready++;
+
+	while (1) {
+		mutex_lock(&display_mutex);
+		console_render();           /* G2D fill when scrolling */
+		mutex_unlock(&display_mutex);
+		task_yield();
+	}
+}
+
+static void statusbar_task(void *arg)
+{
+	(void)arg;
+	mutex_lock(&display_mutex);
+	statusbar_init();               /* G2D fill */
+	mutex_unlock(&display_mutex);
+	tasks_ready++;
+
+	while (1) {
+		mutex_lock(&display_mutex);
+		statusbar();
+		mutex_unlock(&display_mutex);
+		task_sleep_ms(100);         /* statusbar() redraws at most every 100 ms */
+	}
+}
+
+static void display_task(void *arg)
+{
+	(void)arg;
+	mutex_lock(&display_mutex);
+	wallpaper_init();               /* G2D blit */
+	display_task_init();            /* after console, statusbar, wallpaper: first frame complete */
+	mutex_unlock(&display_mutex);
+	tasks_ready++;
+
+	while (1) {
+		mutex_lock(&display_mutex);
+		display_task_exec();        /* G2D compose/rotate, display engine commit */
+		mutex_unlock(&display_mutex);
+		task_yield();
+	}
+}
+
+static void command_task(void *arg)
+{
+	(void)arg;
+	console_task_inputs_init();     /* keyboard, joystick FIFOs */
+	tasks_ready++;
 
 #ifdef CONFIG_USE_DOOM
 	int i = 0;
 #endif
-
-	while(1)
-	{
-#ifdef CONFIG_USE_USB
-		usb_task_exec();
-#endif
-		console_command_handler();
-
-		console_render();
-
-		statusbar();
-
-		display_task_exec();
-
+	while (1) {
+		console_command_handler();  /* runs commands, "doom" returns when it ends */
 #ifdef CONFIG_USE_DOOM
-		if(i++ == 100) run_command("doom");
+		if (i++ == 100)
+			run_command("doom");
 #endif
+		task_yield();
 	}
 }
+
+#ifdef CONFIG_USE_USB
+static void usb_task(void *arg)
+{
+	(void)arg;
+	usb_task_init();
+	tasks_ready++;
+
+	while (1) {
+		usb_task_exec();
+		task_yield();
+	}
+}
+#endif

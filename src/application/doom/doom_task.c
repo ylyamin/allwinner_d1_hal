@@ -12,6 +12,9 @@
 #include "doomtype.h"
 #include <g2d.h>
 #include <display_task.h>
+#ifdef CONFIG_USE_SCHEDULER
+#include <scheduler.h>
+#endif
 #ifdef CONFIG_USE_AUDIO
 #include <audio.h>
 #include "doom_music.h"
@@ -279,14 +282,21 @@ void doom_task_run(void)
 {
     doom_run = 1;
     
+#ifdef CONFIG_USE_SCHEDULER
+    /* display engine is shared with the display task */
+    mutex_lock(&display_mutex);
+#endif
     if(!doom_inited)
     {
         doom_task_init();
         display_set_framebuffer(NULL, NULL, doom_framebuffer);
         doom_inited = 1;
     }
-    
+
     de_pipe(1,1);
+#ifdef CONFIG_USE_SCHEDULER
+    mutex_unlock(&display_mutex);
+#endif
 
     last_tic = I_GetTime();
 
@@ -302,6 +312,15 @@ void doom_task_run(void)
 #ifdef CONFIG_USE_AUDIO
         doom_sound_pump();
 #endif
+#ifdef CONFIG_USE_SCHEDULER
+        /* usb, console, statusbar and display run as their own tasks; a frame
+         * (and de_pipe in doom_exit_fnc) uses G2D/DE: under display_mutex */
+        mutex_lock(&display_mutex);
+        if (doom_task_exec())
+            display_force_frame();
+        mutex_unlock(&display_mutex);
+        task_yield();
+#else
 #ifdef CONFIG_USE_USB
         usb_task_exec();
 #endif
@@ -311,7 +330,8 @@ void doom_task_run(void)
         console_render();    
         
         statusbar();
-        
-        display_task_exec();	
+
+        display_task_exec();
+#endif
     }
 }

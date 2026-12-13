@@ -7,6 +7,7 @@
  * newlib's own functions (printf, strdup ...) use the same allocator.
  */
 #include <config.h>
+#include "platform.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -28,14 +29,30 @@ void heap_init(void)
 	LOG_I("heap: %u KB @ 0x%08x", (unsigned)(size / 1024), (unsigned)(uintptr_t)&__HeapBase);
 }
 
+/* Interrupts off around TLSF: tasks (scheduler) may allocate at the same time */
+static inline uint64_t heap_lock(void)
+{
+	return csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
+}
+
+static inline void heap_unlock(uint64_t mie)
+{
+	csr_set_bits_mstatus(mie);
+}
+
 void *malloc(size_t size)
 {
-	return tlsf_malloc(pool, size);
+	uint64_t mie = heap_lock();
+	void *p = tlsf_malloc(pool, size);
+	heap_unlock(mie);
+	return p;
 }
 
 void free(void *ptr)
 {
+	uint64_t mie = heap_lock();
 	tlsf_free(pool, ptr);
+	heap_unlock(mie);
 }
 
 void *calloc(size_t n, size_t size)
@@ -43,7 +60,7 @@ void *calloc(size_t n, size_t size)
 	if (size && n > (size_t)-1 / size)
 		return NULL;
 
-	void *ptr = tlsf_malloc(pool, n * size);
+	void *ptr = malloc(n * size);
 	if (ptr)
 		memset(ptr, 0, n * size);
 	return ptr;
@@ -51,13 +68,19 @@ void *calloc(size_t n, size_t size)
 
 void *realloc(void *ptr, size_t size)
 {
-	return tlsf_realloc(pool, ptr, size);
+	uint64_t mie = heap_lock();
+	void *p = tlsf_realloc(pool, ptr, size);
+	heap_unlock(mie);
+	return p;
 }
 
 /* align: power of 2 (DMA, G2D, DE buffers: 64 = cache line) */
 void *aligned_alloc(size_t align, size_t size)
 {
-	return tlsf_memalign(pool, align, size);
+	uint64_t mie = heap_lock();
+	void *p = tlsf_memalign(pool, align, size);
+	heap_unlock(mie);
+	return p;
 }
 
 #ifndef CONFIG_NO_LIBC
