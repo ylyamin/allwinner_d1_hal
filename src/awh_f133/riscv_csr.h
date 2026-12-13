@@ -193,9 +193,9 @@ static inline uint_xlen_t csr_read_clr_bits_mstatus(uint_xlen_t mask) {
 #define MSTATUS_MIE_BIT_WIDTH    1
 #define MSTATUS_MIE_BIT_MASK     0x8
 #define MSTATUS_MIE_ALL_SET_MASK 0x1
-#define MSTATUS_SIE_BIT_OFFSET   2
+#define MSTATUS_SIE_BIT_OFFSET   1
 #define MSTATUS_SIE_BIT_WIDTH    1
-#define MSTATUS_SIE_BIT_MASK     0x4
+#define MSTATUS_SIE_BIT_MASK     0x2
 #define MSTATUS_SIE_ALL_SET_MASK 0x1
 #define MSTATUS_MPIE_BIT_OFFSET   7
 #define MSTATUS_MPIE_BIT_WIDTH    1
