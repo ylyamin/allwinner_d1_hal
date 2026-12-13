@@ -139,7 +139,7 @@ static void command_task(void *arg)
 	while (1) {
 		console_command_handler();  /* runs commands, "doom" returns when it ends */
 #ifdef CONFIG_USE_DOOM
-		if (i++ == 200)
+		if (i++ == 100)
 			run_command("doom");
 #endif
 		task_sleep_ms(LOOP_MS);
