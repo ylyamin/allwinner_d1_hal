@@ -41,7 +41,7 @@ struct mutex {
 void mutex_lock(struct mutex *m);
 void mutex_unlock(struct mutex *m);
 
-/* main_scheduler.c: G2D + display engine users (display task, Doom) */
+/* application/main_scheduler.c: G2D + display engine users (display task, Doom) */
 extern struct mutex display_mutex;
 
 #endif /* SCHEDULER_H_ */

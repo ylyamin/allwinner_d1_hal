@@ -1,3 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * File: main_superloop.c
+ * Author: ylyamin
+ * main() without CONFIG_USE_SCHEDULER: one endless loop (superloop) calls
+ * every job in turn. With the scheduler: main_scheduler.c instead.
+ */
 #include <config.h>
 #include <platform.h>
 #include <log.h>

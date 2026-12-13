@@ -2,7 +2,7 @@
 /*
  * File: main_scheduler.c
  * Author: ylyamin
- * main() for CONFIG_USE_SCHEDULER=y, used instead of application/main.c:
+ * main() for CONFIG_USE_SCHEDULER=y, used instead of main_superloop.c:
  * every part of the main loop is its own task, with its init.
  *
  *   task 0 "main"   start the tasks, then idle
@@ -15,9 +15,9 @@
  *   "usb"           usb_task_init      | usb_task_exec: USB host, keys -> FIFOs
  *
  * Start: no tick until all inits are done, tasks switch only when they yield,
- * so the inits run one after another in creation order (the order main.c
- * had: display_task_init after console, statusbar, wallpaper). Then the
- * CLINT tick starts (scheduler_start).
+ * so the inits run one after another in creation order (the order of
+ * main_superloop.c: display_task_init after console, statusbar, wallpaper).
+ * Then the CLINT tick starts (scheduler_start).
  *
  * Shared between tasks:
  *   - G2D + display engine: display_mutex (console, statusbar, display, Doom)
@@ -35,7 +35,7 @@
 #include <doom_task.h>
 #include <heap.h>
 #include <wallpaper.h>
-#include "scheduler.h"
+#include <scheduler.h>
 
 struct mutex display_mutex;
 

@@ -1,10 +1,11 @@
-# main(): application/main.c, or with CONFIG_USE_SCHEDULER=y scheduler/main_scheduler.c
+# main(): main_superloop.c (one loop), or with CONFIG_USE_SCHEDULER=y
+# main_scheduler.c (tasks, scheduler/)
 ifeq ($(CONFIG_USE_SCHEDULER),y)
-SRC +=	$(SRC_DIR)/application/scheduler/main_scheduler.c
+SRC +=	$(SRC_DIR)/application/main_scheduler.c
 SRC +=	$(SRC_DIR)/application/scheduler/scheduler.c
 SRC +=	$(SRC_DIR)/application/scheduler/switch.s
 else
-SRC +=	$(SRC_DIR)/application/main.c
+SRC +=	$(SRC_DIR)/application/main_superloop.c
 endif
 SRC-$(CONFIG_USE_USB) +=	$(SRC_DIR)/application/hid_app.c
 SRC +=	$(SRC_DIR)/application/console_task.c
