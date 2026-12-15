@@ -40,7 +40,8 @@
 
 /* UART_IIR_FCR (read) */
 #define IIR_IID_MASK    0xF
-#define IIR_IID_BUSY    0x7     /* cleared by reading USR */
+#define IIR_IID_NONE    0x1     /* no interrupt pending */
+#define IIR_IID_BUSY    0x7     /* busy detect: cleared by reading USR */
 
 /* UART_IIR_FCR (write) */
 #define FCR_FIFOE       BV(0)
@@ -94,9 +95,12 @@ static struct dmac_desc tx_desc __attribute__((aligned(64)));
 static volatile uint32_t tx_dma_len;    /* bytes from tx_tail sent by DMA now */
 #endif
 
+/* RX with pull-up: an open RX pin reads as idle, not as noise */
 static struct gpio_t uart_gpio[] = {
-	{ .gpio = CONFIG_UART_PIN_GROUP, .pin = BV(CONFIG_UART_PIN_TX) | BV(CONFIG_UART_PIN_RX),
+	{ .gpio = CONFIG_UART_PIN_GROUP, .pin = BV(CONFIG_UART_PIN_TX),
 	  .mode = GPIO_MODE_FNC6, .drv = GPIO_DRV_0 },
+	{ .gpio = CONFIG_UART_PIN_GROUP, .pin = BV(CONFIG_UART_PIN_RX),
+	  .mode = GPIO_MODE_FNC6, .pupd = GPIO_PUPD_UP, .drv = GPIO_DRV_0 },
 };
 
 /* 0..5 */
@@ -233,26 +237,68 @@ static void uart_tx(char c)
 }
 
 /* RX: FIFO to ring buffer (full: dropped). TX without DMA: ring buffer to
- * FIFO, interrupt off when empty. */
+ * FIFO, interrupt off when empty.
+ *
+ * Storm-proof, as Linux 8250_dw / Xen ns16550 for this DesignWare UART: under
+ * constant RX (e.g. an unpowered adapter on RX) it can raise causes the old
+ * one-pass handler left pending, the interrupt then fired again at once and
+ * starved everything else (blank display):
+ *   - busy detect: not maskable in IER, cleared only by reading USR -> USR
+ *     is read every round
+ *   - line status (break, framing, parity): cleared by reading LSR -> LSR
+ *     is read every round
+ * Rounds until IIR says nothing is pending; when that does not happen, or
+ * interrupts keep coming with nothing pending, RX is switched off. */
+#define IRQ_ROUNDS_MAX  16          /* causes handled in one interrupt */
+#define IRQ_EMPTY_MAX   100         /* interrupts with nothing pending ... */
+#define IRQ_EMPTY_US    1000        /* ... within this time: storm (a few now
+                                     * and then are normal, e.g. irq_enable) */
 
 static void uart_irq_handler(void)
 {
-	if ((console->UART_IIR_FCR & IIR_IID_MASK) == IIR_IID_BUSY)
-		(void)console->UART_USR;
+	static uint32_t empty_irqs;
+	static unsigned long empty_start;
+	int round;
 
-	while (console->UART_LSR & LSR_DR) {
-		char c = console->UART_RBR_THR_DLL;
-		if (rx_head - rx_tail < RX_BUF_SIZE)
-			rx_buf[rx_head++ % RX_BUF_SIZE] = c;
-	}
+	for (round = 0; round < IRQ_ROUNDS_MAX; round++) {
+		uint32_t iid = console->UART_IIR_FCR & IIR_IID_MASK;
+
+		(void)console->UART_USR;    /* busy detect off */
+		(void)console->UART_LSR;    /* line status off */
+
+		if (iid == IIR_IID_NONE) {
+			if (round > 0)
+				return;             /* all handled */
+			if (get_time_us() - empty_start > IRQ_EMPTY_US) {
+				empty_start = get_time_us();
+				empty_irqs = 0;
+			}
+			if (++empty_irqs < IRQ_EMPTY_MAX)
+				return;             /* occasional empty interrupt */
+			uart_puts("\nuart: interrupt storm (no cause pending), RX off\n");
+			goto rx_off;
+		}
+
+		while (console->UART_LSR & LSR_DR) {
+			char c = console->UART_RBR_THR_DLL;
+			if (rx_head - rx_tail < RX_BUF_SIZE)
+				rx_buf[rx_head++ % RX_BUF_SIZE] = c;
+		}
 
 #ifndef UART_DMA
-	while (tx_tail != tx_head && (console->UART_USR & USR_TFNF))
-		console->UART_RBR_THR_DLL = tx_buf[tx_tail++ % TX_BUF_SIZE];
+		while (tx_tail != tx_head && (console->UART_USR & USR_TFNF))
+			console->UART_RBR_THR_DLL = tx_buf[tx_tail++ % TX_BUF_SIZE];
 
-	if (tx_tail == tx_head)
-		console->UART_DLH_IER &= ~IER_ETBEI;
+		if (tx_tail == tx_head)
+			console->UART_DLH_IER &= ~IER_ETBEI;
 #endif
+	}
+
+	uart_puts("\nuart: interrupt storm (cause stays pending), RX off\n");
+rx_off:
+	/* storm: RX off (TX keeps working; USB keyboard unaffected) */
+	console->UART_DLH_IER &= ~IER_ERBFI;
+	empty_irqs = 0;
 }
 
 /* After irq_init() and dmac_init(): TX through ring buffer, RX on */

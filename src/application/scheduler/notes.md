@@ -188,7 +188,7 @@ Registers used
 
 Register	Where	Used for
 time (CSR, read-only)	CPU	the current time, counts at 24 MHz
-CLINT->mtimecmp (lo/hi, 0x14004000)	CLINT	"interrupt me when time ≥ this value". The scheduler moves it forward by 10 ms each tick
+CLINT->mtimecmp (lo/hi, 0x14004000)	CLINT	"interrupt me when  mtime >= mtimecmp". The scheduler moves it forward by 10 ms each tick
 mie.MTIE (bit 7)	CSR	machine timer interrupt on
 mstatus.MIE (bit 3)	CSR	the global interrupt switch: off inside traps and during a switch
 mcause = 0x8000…0007	CSR	"machine timer interrupt" → scheduler_tick()
@@ -208,3 +208,93 @@ new task's stack (16 KB)
 ├──────────────────────┤
 │ free                 │
 └──────────────────────┘ bottom
+
+
+Task preempted by the timer               Task that called task_yield / task_sleep_ms
+┌──────────────────────────┐ high          ┌──────────────────────────┐ high
+│ task's own C frames      │               │ task's own C frames      │
+│ (e.g. inside g2d_blit)   │               │ (e.g. display_task loop) │
+├──────────────────────────┤               ├──────────────────────────┤
+│ TRAP FRAME 432 B         │               │ task_sleep_ms frame      │
+│  all regs, mepc, mstatus │               │  (holds local "mie")     │
+├──────────────────────────┤               ├──────────────────────────┤
+│ handle_trap frame        │               │ schedule() frame         │
+│ scheduler_irq_exit frame │               ├──────────────────────────┤
+│ schedule() frame         │               │ SWITCH FRAME 208 B       │
+├──────────────────────────┤               │  ra, s0–s11, fs0–fs11    │
+│ SWITCH FRAME 208 B       │               └──────────────────────────┘ ◄── tasks[i].sp
+│  ra, s0–s11, fs0–fs11    │
+└──────────────────────────┘ ◄── tasks[i].sp
+
+
+
+Suggested order
+#	Step	Why here
+1	Stack canary + high-water mark in ps	Cheap (~20 lines), and it's your safety net for every later refactor: a broken frame or a stack overflow shows up immediately.
+2	One trap frame for switch and exception	The foundation: removes switch.s, leaves one resume path (mret).
+3	Separate interrupt stack	After step 2 it's a 3-line change in trap_func. Moving it up lets you shrink task stacks right away and keeps the canaries meaningful (task stacks then measure only the task's own usage).
+4	Task descriptor: init and run separated (your step 2, see below)	Cleans up main_scheduler.c before adding priorities, so the priority becomes just another field.
+5	Wait queues + semaphore (ISR can give) + blocking mutex	Removes polling and busy-yield. Must come before priorities: with strict priorities, a high-priority task that polls or busy-yields starves everything below it.
+6	Priorities	Only useful once tasks block properly (step 5).
+7	Optional: tickless idle	Needs a clean "next wake-up time", which steps 5–6 provide.
+Each step in more detail
+1. Stack canary
+In create_task, fill the whole stack with 0xDEADBEEF before building the frame.
+ps scans from the bottom of the stack for the first word that is not the pattern: used = top - that address. Show used/size per task.
+Optional: check the lowest word at every switch, and if it changed, print "stack overflow in <task>" and stop.
+Test: ps shows realistic numbers. A recursive test function in a task makes "used" grow.
+2. One frame
+trap_func: mv a0, sp → call handle_trap → mv sp, a0.
+handle_trap(sp) returns the next sp. For ecall (cause 11), do frame[MEPC] += 4.
+task_yield, task_sleep_ms and mutex_lock set the state and execute ecall.
+create_task builds a fake trap frame (mepc = fn, a0 = arg, ra = task_exit, valid gp/tp, mstatus with MPP = M, MPIE = 1).
+Delete switch.s and irq_exit_assign.
+Test: the existing demo works unchanged: ps shows runs growing, a never-yielding spin task still gets preempted, and DOOM runs.
+Bonus: a faulting task can now be marked DEAD instead of freezing the whole system.
+3. ISR stack
+A 16 KB __isr_stack in the linker script or a static array. In trap_func: mv a0, sp; la sp, __isr_stack_top; call handle_trap; mv sp, a0.
+Add a canary on the ISR stack too, shown in ps as "isr".
+Test: the task stacks' high-water marks drop by the handler depth, and the ISR stack shows its own usage.
+4. Task descriptor (your "task init and execution implemented differently")
+
+I understood this step as separating a task's init from its loop, instead of the current "init inside the task + tasks_ready counter" pattern. One clean way is a static table:
+
+struct task_desc {
+	const char *name;
+	void (*init)(void);      /* run once, in order, before preemption starts */
+	void (*run)(void);       /* one loop round */
+	uint32_t period_ms;      /* sleep between rounds (0 = blocks by itself) */
+	int prio;                /* used from step 6 */
+	uint32_t stack;          /* per-task stack size (DOOM big, others small) */
+};
+
+static const struct task_desc app_tasks[] = {
+	{ "console",   console_task_init,  console_render,    10, 1,  8*1024 },
+	{ "statusbar", statusbar_init,     statusbar,        100, 1,  8*1024 },
+	{ "display",   display_init_all,   display_task_exec, 10, 2, 16*1024 },
+	{ "command",   inputs_init,        command_round,     10, 1, 96*1024 },  /* doom */
+	{ "usb",       usb_task_init,      usb_task_exec,     10, 3,  8*1024 },
+};
+
+The scheduler then calls all inits in table order on task 0 before scheduler_start(), so tasks_ready goes away. Each task is a generic wrapper: while (1) { run(); task_sleep_ms(period); }. The mutex for display tasks can be a flag in the descriptor. Per-task stack sizes save a lot of memory compared to 64 KB for everyone.
+
+If you meant something different by step 2, tell me and I'll adjust.
+
+5. Wait queues + semaphore + blocking mutex
+Add a new state TASK_BLOCKED and a struct task *next_waiter link.
+sem_wait(s): if count > 0, decrement and return. Otherwise add the task to s's wait list, set it BLOCKED, then ecall.
+sem_post(s) / sem_post_from_isr(s): if a waiter exists, make it READY and set need_switch = 1. Otherwise count++.
+Rebuild mutex_lock/unlock on the same wait list (plus an owner field).
+First users: UART RX, USB keyboard input, G2D completion (g2d_wait) and the audio refill, each with an ISR giving a semaphore instead of the task polling.
+Test: CPU load drops, because tasks no longer poll. The console reacts to a keypress without the 10 ms polling delay.
+6. Priorities
+In schedule(): choose the READY task with the highest prio, round robin among equal ones. Idle stays the lowest.
+A suggested order: audio > USB/input > display > console/statusbar > command/DOOM.
+Watch for priority inversion with the display mutex: a low-priority DOOM holding the mutex while display waits. Simple fix: priority inheritance in mutex_lock (the owner temporarily gets the waiter's priority).
+Test: audio stays glitch-free and input stays responsive while DOOM runs at full speed.
+7. Tickless idle (optional)
+In the idle task, program mtimecmp to the nearest wake_at (or "far away" if nothing sleeps) instead of the next 10 ms tick.
+Time slicing among equal-priority READY tasks still needs the periodic tick, so only stop the tick while idle.
+Test: the tick count stops growing while idle, and sleep times stay correct.
+
+Each step leaves a working system, so you can commit after every one of them and catch regressions early. I can draft any step as a patch or text for you to apply.
