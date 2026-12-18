@@ -5,6 +5,19 @@
  * ClockworkPi uConsole R-01 5" MIPI DSI panel, 720x1280, JD9365 controller.
  * Based on the vendor kernel driver cwu50.c and &lcd0 in uc_board.dts
  * (clockworkpi/uConsole Code/patch/r01/20230614/r01_v1.01_230614.patch).
+ *
+ * Two panel generations ship in the uConsole, same controller, mode and
+ * timings but different init settings (VCOM, gamma, GIP):
+ *  - v1:    the original panel, panel_init_v1[]
+ *  - v2/v3: newer panels, panel_init_v2_v3[] (one sequence for both)
+ * Autodetection as in panel-cwu50.c of the ClockworkPi CM4/CM5 kernel
+ * (github.com/ak-rex/ClockworkPi-linux, cwu50_prepare_cm45()):
+ *  1. ID pin: a newer panel ties the RST line low, a v1 panel leaves it
+ *     high (pull-up). A v1 panel gets a reset pulse, a newer one is never
+ *     driven on that line.
+ *  2. Panel ID: after sleep out, DCS read of 0x04 (RDDID): first byte
+ *     0x39 means v2/v3.
+ * It is v2/v3 if either check says so, as in the kernel.
  */
 #include "jd9365_720x1280.h"
 #include "ocp8178.h"
@@ -15,8 +28,6 @@
 #include "tcon_lcd.h"
 #include "mipi_dsi.h"
 #include "sys/types.h"
-
-extern ssize_t mipi_dsi_dcs_write(const uint8_t *data, size_t len);
 
 
 timing_t timing = {
@@ -43,11 +54,11 @@ timing_t timing = {
 struct gpio_t lcd_gpio[] = {
 	{
 		.gpio = GPIOD,
-		.pin =  BV(19),  //RST, active low: keep the panel in reset until LCD_panel_init
-		.mode = GPIO_MODE_OUTPUT,
-		.pupd = GPIO_PUPD_DOWN,
+		.pin =  BV(19),  //RST (active low) and panel ID: input until LCD_panel_init reads it
+		.mode = GPIO_MODE_INPUT,
+		.pupd = GPIO_PUPD_UP,
 		.drv =  GPIO_DRV_3,
-		.state = GPIO_RESET,
+		.state = GPIO_SET,
 	},
 	{
 		.gpio = GPIOD,
@@ -71,7 +82,7 @@ struct gpio_t lcd_gpio[] = {
 #define panel_bl_0  gpio_set(&lcd_gpio[1], GPIO_RESET)
 
 /*
- * lcd_init_setting[] from cwu50.c.
+ * Init tables from cwu50.c.
  * data[0] is the DCS command, len counts command + parameters.
  */
 struct panel_cmd {
@@ -83,7 +94,8 @@ struct panel_cmd {
 #define DCS(...)			{ .len = sizeof((uint8_t[]){__VA_ARGS__}), .data = {__VA_ARGS__} }
 #define DCS_DELAY(ms, ...)	{ .len = sizeof((uint8_t[]){__VA_ARGS__}), .delay_ms = ms, .data = {__VA_ARGS__} }
 
-static const struct panel_cmd panel_init_seq[] = {
+/* v1 panel: cwu50_init_sequence() */
+static const struct panel_cmd panel_init_v1[] = {
 	/* password, page 0 */
 	DCS(0xE1,0x93),
 	DCS(0xE2,0x65),
@@ -304,16 +316,272 @@ static const struct panel_cmd panel_init_seq[] = {
 	DCS(0xE0,0x00),
 	DCS(0xE6,0x02),
 	DCS(0xE7,0x02),
-
-	DCS_DELAY(120, 0x11,0x00),	// exit sleep mode
-	DCS_DELAY(20,  0x29,0x00),	// display on
-	DCS(0x35,0x00),				// tearing effect line on
 };
 
-void panel_init(void)
+/* v2/v3 panel: cwu50_init_sequence2(), without its sleep out / display on
+ * (panel_init() sends them once, for both panels) */
+static const struct panel_cmd panel_init_v2_v3[] = {
+	DCS(0xE0,0x00),
+
+	/* PASSWORD */
+	DCS(0xE1,0x93),
+	DCS(0xE2,0x65),
+	DCS(0xE3,0xF8),
+	DCS(0x80,0x03),	// 03:4lane 02:3lane 01:2lane
+
+	/* Page1 */
+	DCS(0xE0,0x01),
+
+	/* Set VCOM */
+	DCS(0x00,0x00),
+	DCS(0x01,0x62),
+	DCS(0x03,0x10),
+	DCS(0x04,0x6A),
+
+	/* Set Gamma Power, VGMP,VGMN,VGSP,VGSN */
+	DCS(0x17,0x00),
+	DCS(0x18,0xDF),	// VGMP=4.9V
+	DCS(0x19,0x01),	// VGSP=0.3V
+	DCS(0x1A,0x00),
+	DCS(0x1B,0xDF),	// VGMN=-4.9V
+	DCS(0x1C,0x01),	// VGSN=0.3V
+
+	/* VCL */
+	DCS(0x24,0xFE),
+
+	/* Set Panel */
+	DCS(0x37,0x09),	// SS=1,BGR=1
+
+	/* SET RGBCYC */
+	DCS(0x38,0x04),	// JDT=100 column inversion
+	DCS(0x39,0x08),	// RGB_N_EQ1
+	DCS(0x3A,0x12),	// RGB_N_EQ2
+	DCS(0x3C,0x78),	// SET EQ3 for TE_H
+	DCS(0x3D,0xFF),
+	DCS(0x3E,0xFF),
+	DCS(0x3F,0xFF),
+
+	/* Set TCON */
+	DCS(0x40,0x04),	// RSO 04h=720, 05h=768, 06h=800
+	DCS(0x41,0xA0),	// LN=640->1280 line
+	DCS(0x42,0x7F),	// SLT=12.7us
+	DCS(0x43,0x10),	// VFP
+	DCS(0x44,0x17),	// VBP =24
+	DCS(0x45,0x40),
+
+	/* DCS(0x4A,0x35) BIST MODE 35:AUTO */
+
+	/* power voltage */
+	DCS(0x55,0x02),	// DCDCM=0011, JD5001
+	/* DCS(0x56,0x01) */
+	DCS(0x57,0x69),
+	/* DCS(0x58,0x0A) */
+	DCS(0x59,0x2A),	// VCL = -2.7V, AVEE=-5.5V
+	DCS(0x5A,0x1A),	// VGH = +12.2V
+	DCS(0x5B,0x1A),	// VGL = -12.2V
+
+	/* Gamma 2.2 */
+	DCS(0x5D,0x7F),
+	DCS(0x5E,0x67),
+	DCS(0x5F,0x58),
+	DCS(0x60,0x4B),
+	DCS(0x61,0x47),
+	DCS(0x62,0x39),
+	DCS(0x63,0x3D),
+	DCS(0x64,0x25),
+	DCS(0x65,0x3D),
+	DCS(0x66,0x3C),
+	DCS(0x67,0x3C),
+	DCS(0x68,0x5B),
+	DCS(0x69,0x4A),
+	DCS(0x6A,0x50),
+	DCS(0x6B,0x42),
+	DCS(0x6C,0x3B),
+	DCS(0x6D,0x2D),
+	DCS(0x6E,0x19),
+	DCS(0x6F,0x00),
+	DCS(0x70,0x7F),
+	DCS(0x71,0x67),
+	DCS(0x72,0x58),
+	DCS(0x73,0x4B),
+	DCS(0x74,0x47),
+	DCS(0x75,0x39),
+	DCS(0x76,0x3D),
+	DCS(0x77,0x25),
+	DCS(0x78,0x3D),
+	DCS(0x79,0x3C),
+	DCS(0x7A,0x3C),
+	DCS(0x7B,0x5B),
+	DCS(0x7C,0x4A),
+	DCS(0x7D,0x50),
+	DCS(0x7E,0x42),
+	DCS(0x7F,0x3B),
+	DCS(0x80,0x2D),
+	DCS(0x81,0x19),
+	DCS(0x82,0x00),
+
+	/* Page2, for GIP */
+	DCS(0xE0,0x02),
+
+	/* GIP_L Pin mapping */
+	DCS(0x00,0x5F),	// GCL
+	DCS(0x01,0x5F),	// VSS->VGL
+	DCS(0x02,0x44),	// CLK1->CKV0
+	DCS(0x03,0x46),	// CKK3->CKV2
+	DCS(0x04,0x48),	// CLK5->CKV4
+	DCS(0x05,0x4A),	// CLK7->CKV6
+	DCS(0x06,0x5F),	// VGL
+	DCS(0x07,0x5F),	// VGL
+	DCS(0x08,0x5F),	// VGL
+	DCS(0x09,0x5F),	// NC
+	DCS(0x0A,0x5F),	// NC
+	DCS(0x0B,0x5F),	// NC
+	DCS(0x0C,0x5F),	// NC
+	DCS(0x0D,0x5F),	// NC
+	DCS(0x0E,0x5F),	// NC
+	DCS(0x0F,0x5F),	// NC
+	DCS(0x10,0x5F),	// NC
+	DCS(0x11,0x5F),	// NC
+	DCS(0x12,0x5E),	// GCH
+	DCS(0x13,0x5E),	// VDD->VGH
+	DCS(0x14,0x40),	// STV1
+	DCS(0x15,0x42),	// STV3
+
+	/* GIP_R Pin mapping */
+	DCS(0x16,0x5F),	// GCL
+	DCS(0x17,0x5F),	// VSS->VGL
+	DCS(0x18,0x45),	// CLK2->CKV1
+	DCS(0x19,0x47),	// CKK4->CKV3
+	DCS(0x1A,0x49),	// CLK6->CKV5
+	DCS(0x1B,0x4B),	// CLK8->CKV7
+	DCS(0x1C,0x5F),	// VGL
+	DCS(0x1D,0x5F),	// VGL
+	DCS(0x1E,0x5F),	// VGL
+	DCS(0x1F,0x5F),	// NC
+	DCS(0x20,0x5F),	// NC
+	DCS(0x21,0x5F),	// NC
+	DCS(0x22,0x5F),	// NC
+	DCS(0x23,0x5F),	// NC
+	DCS(0x24,0x5F),	// NC
+	DCS(0x25,0x5F),	// NC
+	DCS(0x26,0x5F),	// NC
+	DCS(0x27,0x5F),	// NC
+	DCS(0x28,0x5E),	// GCH
+	DCS(0x29,0x5E),	// VDD->VGH
+	DCS(0x2A,0x41),	// STV2
+	DCS(0x2B,0x43),	// STV4
+
+	/* GIP_L_GS Pin mapping */
+	DCS(0x2C,0x1F),	// GCL
+	DCS(0x2D,0x1E),	// VSS->VGH
+	DCS(0x2E,0x0B),	// CLK1->CKV7
+	DCS(0x2F,0x09),	// CKK3->CKV5
+	DCS(0x30,0x07),	// CLK5->CKV3
+	DCS(0x31,0x05),	// CLK7->CKV1
+	DCS(0x32,0x1F),	// VGL
+	DCS(0x33,0x1F),	// VGL
+	DCS(0x34,0x1F),	// VGL
+	DCS(0x35,0x1F),	// NC
+	DCS(0x36,0x1F),	// NC
+	DCS(0x37,0x1F),	// NC
+	DCS(0x38,0x1F),	// NC
+	DCS(0x39,0x1F),	// NC
+	DCS(0x3A,0x1F),	// NC
+	DCS(0x3B,0x1F),	// NC
+	DCS(0x3C,0x1F),	// NC
+	DCS(0x3D,0x1F),	// NC
+	DCS(0x3E,0x1E),	// GCH
+	DCS(0x3F,0x1F),	// VDD->VGL
+	DCS(0x40,0x03),	// STV1
+	DCS(0x41,0x01),	// STV3
+
+	/* GIP_R_GS Pin mapping */
+	DCS(0x42,0x1F),	// GCL
+	DCS(0x43,0x1E),	// VSS->VGH
+	DCS(0x44,0x0A),	// CLK2->CKV6
+	DCS(0x45,0x08),	// CKK4->CKV4
+	DCS(0x46,0x06),	// CLK6->CKV2
+	DCS(0x47,0x04),	// CLK8->CKV0
+	DCS(0x48,0x1F),	// VGL
+	DCS(0x49,0x1F),	// VGL
+	DCS(0x4A,0x1F),	// VGL
+	DCS(0x4B,0x1F),	// NC
+	DCS(0x4C,0x1F),	// NC
+	DCS(0x4D,0x1F),	// NC
+	DCS(0x4E,0x1F),	// NC
+	DCS(0x4F,0x1F),	// NC
+	DCS(0x50,0x1F),	// NC
+	DCS(0x51,0x1F),	// NC
+	DCS(0x52,0x1F),	// NC
+	DCS(0x53,0x1F),	// NC
+	DCS(0x54,0x1E),	// GCH
+	DCS(0x55,0x1F),	// VDD->VGL
+	DCS(0x56,0x02),	// STV2
+	DCS(0x57,0x00),	// STV4
+
+	/* GIP Timing */
+	DCS(0x58,0x40),
+	DCS(0x59,0x00),
+	DCS(0x5A,0x00),
+	DCS(0x5B,0x30),
+	DCS(0x5C,0x0B),	// STV_S0
+	DCS(0x5D,0x30),
+	DCS(0x5E,0x01),
+	DCS(0x5F,0x02),
+	/* DCS(0x60,0x00) */
+	/* DCS(0x61,0x01) */
+	/* DCS(0x62,0x02) */
+	DCS(0x63,0x06),
+	DCS(0x64,0x6A),	// SETV_OFF
+	/* DCS(0x65,0x00) */
+	/* DCS(0x66,0x00) */
+	DCS(0x67,0x73),
+	DCS(0x68,0x0D),	// CKV_S0
+	DCS(0x69,0x06),
+	DCS(0x6A,0x6A),	// CKV_OFF,61(GOE=2.9)
+	DCS(0x6B,0x10),
+	DCS(0x6C,0x00),
+	DCS(0x6D,0x04),
+	DCS(0x6E,0x04),
+	DCS(0x6F,0x88),
+	/* DCS(0x70,0x00) */
+	/* DCS(0x71,0x00) */
+	/* DCS(0x72,0x06) */
+	/* DCS(0x73,0x7B) */
+	/* DCS(0x74,0x00) */
+	/* DCS(0x75,0x07) */
+	/* DCS(0x76,0x00) */
+	/* DCS(0x77,0x5D) */
+	/* DCS(0x78,0x17) */
+	/* DCS(0x79,0x1F) */
+	/* DCS(0x7A,0x00) */
+	/* DCS(0x7B,0x00) */
+	/* DCS(0x7C,0x00) */
+	/* DCS(0x7D,0x03) */
+	/* DCS(0x7E,0x7B) */
+
+	/* Page4 */
+	DCS(0xE0,0x04),
+	DCS(0x00,0x0E),
+	DCS(0x02,0xB3),
+	DCS(0x09,0x60),
+	DCS(0x0E,0x48),
+
+	/* Page0 */
+	DCS(0xE0,0x00),
+
+	/* sleep out and display on: sent by panel_init() after the table */
+
+	/* TE */
+	DCS(0x35,0x00),
+};
+
+static enum jd9365_panel panel_type = JD9365_PANEL_V1;
+
+static void panel_send(const struct panel_cmd *seq, uint32_t count)
 {
-	for (uint32_t i = 0; i < ARRAY_SIZE(panel_init_seq); i++) {
-		const struct panel_cmd *cmd = &panel_init_seq[i];
+	for (uint32_t i = 0; i < count; i++) {
+		const struct panel_cmd *cmd = &seq[i];
 
 		if (mipi_dsi_dcs_write(cmd->data, cmd->len) < 0)
 			LOG_E("panel: DCS 0x%x failed", cmd->data[0]);
@@ -321,6 +589,54 @@ void panel_init(void)
 		if (cmd->delay_ms)
 			delay_ms(cmd->delay_ms);
 	}
+}
+
+static void panel_dcs(uint8_t cmd, uint32_t delay)
+{
+	panel_send(&(const struct panel_cmd){ .len = 1, .delay_ms = delay, .data = { cmd } }, 1);
+}
+
+/*
+ * Sleep out, panel ID read, init sequence, sleep out, display on.
+ * The order of cwu50_prepare_cm45(): the panel is already powered and,
+ * for v1, reset. panel_type holds what the ID pin said.
+ */
+void panel_init(void)
+{
+	static const uint8_t te_on[] = { 0x35, 0x00 };	// tearing effect at VBLANK
+	static const uint8_t page0[] = { 0xE0, 0x00 };
+	uint8_t id[3] = { 0 };
+	ssize_t n;
+
+	mipi_dsi_dcs_write(te_on, sizeof(te_on));
+	panel_dcs(0x11, 120);	// sleep out
+	mipi_dsi_dcs_write(page0, sizeof(page0));
+
+	n = mipi_dsi_dcs_read(0x04, id, sizeof(id));
+	if (n > 0)
+		LOG_I("panel: ID %x %x %x (%d bytes)", id[0], id[1], id[2], (int)n);
+	else
+		LOG_W("panel: ID read failed, using the ID pin only");
+
+#ifndef JD9365_PANEL_FORCE
+	if (n > 0 && id[0] == 0x39)
+		panel_type = JD9365_PANEL_V2_V3;
+#endif
+
+	LOG_I("panel: %s", panel_type == JD9365_PANEL_V2_V3 ? "v2/v3" : "v1");
+
+	if (panel_type == JD9365_PANEL_V2_V3)
+		panel_send(panel_init_v2_v3, ARRAY_SIZE(panel_init_v2_v3));
+	else
+		panel_send(panel_init_v1, ARRAY_SIZE(panel_init_v1));
+
+	panel_dcs(0x11, 120);	// sleep out
+	panel_dcs(0x29, 20);	// display on
+}
+
+enum jd9365_panel jd9365_panel_get(void)
+{
+	return panel_type;
 }
 
 timing_t LCD_get_param(void)
@@ -375,15 +691,31 @@ void LCD_panel_init(void)
 	axp_LCD_control(TWI0,1);
 	delay_ms(100);
 
-	/*reset*/
-	panel_rst_1;
-	delay_ms(10);
-	panel_rst_0;
-	delay_ms(50);
-	panel_rst_1;
-	delay_ms(200);
+	/*ID pin: low = v2/v3 panel (input with pull-up, see lcd_gpio[])*/
+#ifdef JD9365_PANEL_FORCE
+	panel_type = JD9365_PANEL_FORCE;
+	LOG_I("panel: forced %s", panel_type == JD9365_PANEL_V2_V3 ? "v2/v3" : "v1");
+#else
+	panel_type = (gpio_get(&lcd_gpio[0]) == GPIO_RESET) ?
+		JD9365_PANEL_V2_V3 : JD9365_PANEL_V1;
+	LOG_I("panel: ID pin %s", panel_type == JD9365_PANEL_V2_V3 ? "low, v2/v3" : "high, v1");
+#endif
 
-	/*init sequence, sleep out, display on*/
+	/*reset, v1 panel only: a newer panel holds this line low itself*/
+	if (panel_type == JD9365_PANEL_V1) {
+		lcd_gpio[0].mode = GPIO_MODE_OUTPUT;
+		lcd_gpio[0].state = GPIO_SET;
+		gpio_init(&lcd_gpio[0], 1);	// output high, no glitch
+
+		panel_rst_1;
+		delay_ms(10);
+		panel_rst_0;
+		delay_ms(50);
+		panel_rst_1;
+		delay_ms(200);
+	}
+
+	/*ID read, init sequence, sleep out, display on*/
 	panel_init();
 
 	/*HS clock, video stream*/

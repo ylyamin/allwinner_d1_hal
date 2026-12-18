@@ -11,15 +11,7 @@ Reset_Handler in file board_start.s has the first instructions of your program t
 
 board_start() (in board_start.c) sets up clocks, UART, interrupts, DMA and G2D, then calls main().
 
-## trap_func
-1. mepc ← address of the interrupted instruction
-2. MPIE ← MIE
-3. pc ← mtvec	jump to trap_func
-4. saved: ra (return address), gp, tp, t0–t6 (temporaries), s0–s11 (saved registers), a0–a7 (arguments) and fp registers (ft0–ft11, fa0–fa7) 
-5. call handle_trap() in irq.c
-6. restored: all registers then mret
-7. pc ← mepc
-8. MIE ← MPIE
+## Specs
 
 Volume I says what instructions compute. Volume II says who is allowed to do what
 
@@ -61,11 +53,26 @@ Unprivileged Counter/Timers
 - cycle
 - time
 
+## Calling Convention
+Assembler prologue and epilogue for functions
 
-Mode	Who runs there	Its registers
-M (machine)	firmware / your whole project today	mstatus mtvec mepc mcause mtval mie mip mscratch
-S (supervisor)	an OS kernel (Linux, xv6)	sstatus stvec sepc scause stval sie sip sscratch satp
-U (user)	applications	none; it can only call into the kernel with ecall
+            CALLER                               CALLEE
+     ┌──────────────────┐                ┌──────────────────┐
+     │ int f(int x) {   │                │ void g(void) {   │
+     │   ...            │   call g  ───► │   ...            │
+     │   g();  ─────────┼────────────────┤                  │
+     │   ...  ◄─────────┼────────────────┤   return;        │
+     │ }                │   ret     ◄─── │ }                │
+     └──────────────────┘                └──────────────────┘
+       f is the caller                     g is the callee
+
+
+The calling convention (ABI) decides who is responsible for keeping each register's value safe:
+a0–a7, t0–t6, ra    caller save
+s0–s11, sp	        callee save
+
+
+## trap_func
 
 What the hardware does on a trap
 Trap into M-mode (an interrupt, ecall, or a fault):
@@ -78,6 +85,11 @@ mstatus.MIE  ← 0                  (interrupts off inside the handler)
 mstatus.MPP  ← current mode       (U/S/M)
 mode        ← M
 pc          ← mtvec               → your trap_func
+
+Then call trap_func
+1. saved: ra (return address), gp, tp, t0–t6 (temporaries), s0–s11 (saved registers), a0–a7 (arguments) and fp registers (ft0–ft11, fa0–fa7) 
+2. call handle_trap() in irq.c
+3. restored: all registers then mret
 
 mret reverses it:
 
@@ -105,71 +117,6 @@ U: continues ◄────────────── sret ◄────�
 timer interrupt (M-mode only on many chips) ─► M: handler ─► set sip.STIP ─► S sees it after mret
 
 
-a) Make trap_func able to switch tasks. Right now it saves registers on the current stack and returns to the same place. It also doesn’t save mepc or mstatus, which you must keep per task. The classic change, used by most RTOSes:
-
-	csrr	t0, mepc
-	sd	t0, 408(sp)		# frame grows to 424 bytes (keep 16-byte alignment → 432)
-	csrr	t0, mstatus
-	sd	t0, 416(sp)
-
-	mv	a0, sp			# handle_trap(frame)
-	call	handle_trap
-	mv	sp, a0			# returns the frame of the task to resume (possibly another one!)
-
-	ld	t0, 408(sp)
-	csrw	mepc, t0
-	ld	t0, 416(sp)
-	csrw	mstatus, t0
-	... restore regs, mret
-
-## qemu
-
-Trap handles
-
-stvec = kernel_entry
-
-1. Call from S mode
-2. CPU checks the medeleg register to determine which operation mode should handle the exception.
-3. sscratch = sp: save original stack pointer
-4. call handle_trap           # (7) handle_trap(struct trap_frame *f) a0 = address of the trap frame by sp
-
-
-Process Control Block - context switching
-- The kernel stack contains saved CPU registers
-
-switch_context(&prev->sp, &next->sp);  
-sw sp, (a0)      # *prev_sp = sp;
-lw sp, (a1)      # sp = *next_sp;   switch the stack
-
-the caller already assumes t0–t6 and a0–a7 may be destroyed by any call ("caller-saved"), so they don't need saving;
-s0–s11 must survive a call ("callee-saved"), and ra is needed to return. Those 13 must be saved.
-
-
-
-## Calling Convention
-
-
-            CALLER                               CALLEE
-     ┌──────────────────┐                ┌──────────────────┐
-     │ int f(int x) {   │                │ void g(void) {   │
-     │   ...            │   call g  ───► │   ...            │
-     │   g();  ─────────┼────────────────┤                  │
-     │   ...  ◄─────────┼────────────────┤   return;        │
-     │ }                │   ret     ◄─── │ }                │
-     └──────────────────┘                └──────────────────┘
-       f is the caller                     g is the callee
-
-
-The calling convention (ABI) decides who is responsible for keeping each register's value safe:
-a0–a7, t0–t6, ra    caller save
-s0–s11, sp	        callee save
-
-prologue and epilogue 
-
-
-- trap_func - save all reg + mepc, mstatus
-- swtch, yield - save only ra, sp, s0–s11
-
 proc_a->stack (8 KB)                     proc_b->stack (8 KB)
 ┌────────────────────┐ high              ┌────────────────────┐ high
 │ s11 = 0            │                   │ s11 = 0            │
@@ -181,33 +128,6 @@ proc_a->stack (8 KB)                     proc_b->stack (8 KB)
 │      (free)        │                   │      (free)        │
 └────────────────────┘ low               └────────────────────┘ low
 
-sscratch save sp top for exception, kernel stack free until exeption happaen
-
-
-Registers used
-
-Register	Where	Used for
-time (CSR, read-only)	CPU	the current time, counts at 24 MHz
-CLINT->mtimecmp (lo/hi, 0x14004000)	CLINT	"interrupt me when  mtime >= mtimecmp". The scheduler moves it forward by 10 ms each tick
-mie.MTIE (bit 7)	CSR	machine timer interrupt on
-mstatus.MIE (bit 3)	CSR	the global interrupt switch: off inside traps and during a switch
-mcause = 0x8000…0007	CSR	"machine timer interrupt" → scheduler_tick()
-mepc, mstatus	CSR	per trap: now saved in each task's trap frame, because another task may take its own trap before this one returns
-sp	CPU	the task switch itself: each task has its own stack; switching tasks means switching sp
-ra, s0–s11, fs0–fs11	CPU	callee-saved: saved by switch_context
-
-
-new task's stack (16 KB)
-┌──────────────────────┐ top
-│ unused               │ sp+200
-│ fs0..fs11 = 0        │ sp+104..192
-│ s2..s11   = 0        │
-│ s1  = arg            │ sp+16
-│ s0  = fn (task func) │ sp+8
-│ ra  = task_start     │ sp+0   ◄── task->sp
-├──────────────────────┤
-│ free                 │
-└──────────────────────┘ bottom
 
 
 Task preempted by the timer               Task that called task_yield / task_sleep_ms
@@ -225,6 +145,46 @@ Task preempted by the timer               Task that called task_yield / task_sle
 │ SWITCH FRAME 208 B       │               └──────────────────────────┘ ◄── tasks[i].sp
 │  ra, s0–s11, fs0–fs11    │
 └──────────────────────────┘ ◄── tasks[i].sp
+
+
+         SAVE A  (timer interrupt)                   RESTORE A
+         1 hw: mepc=pc, mcause=7, MIE=0,             10 sp = A.sp
+           pc=mtvec → trap_func                      11 pop A SWITCH FRAME
+         2 push A TRAP FRAME:                           (ra s0–s11 fs0–fs11)
+           ALL regs + mepc + mstatus                 12 ret → schedule → irq_exit
+         3 handle_trap → tick:                          → handle_trap → trap_func
+           mtimecmp += 10ms, need_switch             13 pop A TRAP FRAME:
+         4 schedule() picks B                           a0–a7 t0–t6 s0–s11 fp
+         5 switch_context:                              mepc mstatus
+           push A SWITCH FRAME                       14 mret: pc = mepc, MIE = 1
+           (ra s0–s11 fs0–fs11), A.sp = sp              A continues where the
+                                                        tick hit it
+         ⚡│                                           ▲
+TASK A   ‾‾\___________________________________________/‾‾‾‾‾‾‾‾‾‾‾
+TASK B   __/‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾\___________
+           ▼                                           │
+         RESTORE B  (it had yielded)                 SAVE B  (task_yield)
+         6 sp = B.sp                                 8 task_yield: MIE = 0
+           pop B SWITCH FRAME                        9 schedule() picks A,
+           (ra s0–s11 fs0–fs11)                        switch_context:
+         7 ret → schedule → task_yield                 push B SWITCH FRAME
+           returns, MIE = 1 again                      (ra s0–s11 fs0–fs11)
+           no trap frame: a/t were                     B.sp = sp
+           dead across the call                        (no trap frame needed)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

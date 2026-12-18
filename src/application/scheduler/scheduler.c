@@ -43,15 +43,15 @@
 enum { TASK_UNUSED, TASK_READY, TASK_SLEEPING, TASK_DEAD };
 
 struct task {
-	uintptr_t sp;           /* saved sp, points to the switch frame while not running */
+	uintptr_t sp;           /* saved stack pointer = the ONLY handle to a stopped task's */
 	int state;
 	const char *name;
-	uint8_t *stack;         /* heap; NULL for task 0 (boot stack) */
+	uint8_t *stack;         /* start of its 64 KB heap block (NULL for task 0: boot stack) */
 	uint32_t runs;          /* times switched in */
 	uint64_t wake_at;       /* SLEEPING: mtime to become READY */
 };
 
-static struct task tasks[TASKS_MAX];
+static struct task tasks[TASKS_MAX];	/* in .bss → all zero = all UNUSED at boot */
 static struct task *current;            /* the running task */
 static struct task *idle;               /* task 0 after scheduler_start(), NULL before */
 static volatile int need_switch;        /* set by the tick, done at interrupt exit */
@@ -70,16 +70,24 @@ void task_start(void);                                          /* switch.s */
  * CLINT timer
  */
 
-/* mtimecmp is 64 bit in two 32-bit registers: keep the high half at max
- * while the low half changes, so no early match in between */
+/* 
+ The CLINT's 64-bit register is written as two 32-bit halves. 
+ Between writes 2 and 3 the value is "half old, half new" and could accidentally be smaller than mtime, 
+ firing an interrupt too early. 
+ Setting the high half to all ones first makes the intermediate value huge, so that can't happen.
+ */
 static void mtimecmp_set(uint64_t t)
 {
-	CLINT->mtimecmphi = 0xFFFFFFFF;
-	CLINT->mtimecmplo = (uint32_t)t;
-	CLINT->mtimecmphi = (uint32_t)(t >> 32);
+	CLINT->mtimecmphi = 0xFFFFFFFF; // 1. high half = max → compare value huge, no match possible
+	CLINT->mtimecmplo = (uint32_t)t; // 2. write the low half
+	CLINT->mtimecmphi = (uint32_t)(t >> 32); // 3. write the real high half → the 64-bit value is complete
 }
 
-/* Machine timer interrupt: next tick, ask for a switch */
+/* Machine timer interrupt: next tick, ask for a switch 
+ * compare: mtime >= mtimecmp
+ * mip.MTIP = 1 (timer interrupt pending) and mie.MTIE = 1 and mstatus.MIE = 1
+ * The interrupt stays pending until mtimecmp is moved into the future. That's why the tick handler always writes a new mtimecmp.
+*/
 static void scheduler_tick(void)
 {
 	uint64_t now = csr_read_time();
@@ -113,10 +121,10 @@ static void schedule(void)
 	int i = prev - tasks;
 
 	for (int n = 1; n <= TASKS_MAX; n++) {      /* prev itself is checked last */
-		struct task *t = &tasks[(i + n) % TASKS_MAX];
+		struct task *t = &tasks[(i + n) % TASKS_MAX]; // % wraps around: 7 → 0
 		if (t == idle)
 			continue;
-		if (t->state == TASK_SLEEPING && (int64_t)(now - t->wake_at) >= 0)
+		if (t->state == TASK_SLEEPING && (int64_t)(now - t->wake_at) >= 0) //means "now is at or after wake_at". The subtraction-then-signed form stays correct even if the counter ever wraps.
 			t->state = TASK_READY;
 		if (t->state == TASK_READY) {
 			next = t;
@@ -147,7 +155,7 @@ static void scheduler_irq_exit(void)
  * yet): created tasks run in creation order, e.g. their inits in sequence */
 void scheduler_init(void)
 {
-	current = &tasks[0];
+	current = &tasks[0];	// (main) becomes task 0
 	current->name = "main";
 	current->state = TASK_READY;
 	current->runs = 1;

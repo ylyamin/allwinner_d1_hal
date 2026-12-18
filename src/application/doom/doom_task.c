@@ -33,9 +33,33 @@ void doom_print_fnc(const char* fmt)
     small_printf(fmt);
 }
 
-void* doom_malloc_fnc(int size) 
+void* doom_malloc_fnc(int size)
 {
-    return aligned_alloc(16, size);
+    void *p = aligned_alloc(16, size);
+
+    /* Doom does not check: a NULL here crashes it later at a strange address */
+    if (!p)
+        LOG_E("doom: out of memory, %d bytes", size);
+    return p;
+}
+
+/* Doom's zone (mb_used MB, 12 MB on 64 bit) plus its screens and buffers:
+ * checked before the first start, so a too small heap is a message, not a
+ * crash inside Doom */
+extern int mb_used;
+#define DOOM_HEAP_MARGIN    (1024 * 1024)
+
+static int doom_heap_ok(void)
+{
+    size_t need = (size_t)mb_used * 1024 * 1024 + DOOM_HEAP_MARGIN;
+    void *p = malloc(need);
+
+    if (!p) {
+        LOG_E("doom: needs %u KB of free heap, not available", (unsigned)(need / 1024));
+        return 0;
+    }
+    free(p);
+    return 1;
 }
 void doom_free_fnc(void* ptr) 
 {
@@ -280,8 +304,11 @@ extern void usb_task_exec(void);
 
 void doom_task_run(void)
 {
+    if (!doom_inited && !doom_heap_ok())
+        return;                     /* back to the console */
+
     doom_run = 1;
-    
+
 #ifdef CONFIG_USE_SCHEDULER
     /* display engine is shared with the display task */
     mutex_lock(&display_mutex);

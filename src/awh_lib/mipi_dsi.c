@@ -553,6 +553,16 @@ static void dphy_enable(const timing_t *timing)
 #define MIPI_DSI_DCS_LONG_WRITE	       0x39
 #define MIPI_DSI_DCS_SHORT_WRITE_PARAM 0x15
 #define MIPI_DSI_DCS_SHORT_WRITE       0x05
+#define MIPI_DSI_DCS_READ              0x06
+
+/* Peripheral-to-processor data types (replies to a read) */
+#define MIPI_DSI_RX_ACKNOWLEDGE_AND_ERROR_REPORT        0x02
+#define MIPI_DSI_RX_GENERIC_SHORT_READ_RESPONSE_1BYTE   0x11
+#define MIPI_DSI_RX_GENERIC_SHORT_READ_RESPONSE_2BYTE   0x12
+#define MIPI_DSI_RX_GENERIC_LONG_READ_RESPONSE          0x1a
+#define MIPI_DSI_RX_DCS_LONG_READ_RESPONSE              0x1c
+#define MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_1BYTE       0x21
+#define MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_2BYTE       0x22
 
 enum sun6i_dsi_start_inst {
 	DSI_START_LPRX,
@@ -1213,6 +1223,84 @@ ssize_t mipi_dsi_dcs_write(const uint8_t *data, size_t len)
 	}
 
 	return len;
+}
+
+/*
+ * DCS read in LP mode: send the read request, hand the bus to the panel
+ * (bus turnaround) and parse its reply. Based on sun6i_dsi_dcs_read() and
+ * the Allwinner BSP dsi_dcs_rd(): RX_REG(0) holds the reply header
+ * (data type, two data/word count bytes, ECC), a long reply's payload
+ * follows from RX_REG(1). Only before dsi_start(): no reads during video.
+ * Returns the number of bytes stored in buf, or -1.
+ */
+ssize_t mipi_dsi_dcs_read(uint8_t cmd, uint8_t *buf, size_t len)
+{
+	uint32_t hdr, val = 0;
+	size_t n;
+
+	if (buf == NULL || len == 0)
+		return -1;
+
+	if (sun6i_dsi_inst_wait_for_completion() < 0)
+		sun6i_dsi_inst_abort();
+
+	dsi_write(SUN6I_DSI_CMD_CTL_REG,
+		  SUN6I_DSI_CMD_CTL_RX_OVERFLOW |
+		  SUN6I_DSI_CMD_CTL_RX_FLAG |
+		  SUN6I_DSI_CMD_CTL_TX_FLAG);
+
+	dsi_write(SUN6I_DSI_CMD_TX_REG(0),
+		  sun6i_dsi_dcs_build_pkt_hdr(MIPI_DSI_DCS_READ, &cmd, 1));
+	dsi_update_BVs(SUN6I_DSI_CMD_CTL_REG, 0xff, 4 - 1);
+
+	sun6i_dsi_start(DSI_START_LPRX);
+
+	if (sun6i_dsi_inst_wait_for_completion() < 0) {
+		LOG_E("dsi: DCS read 0x%x timeout", cmd);
+		sun6i_dsi_inst_abort();
+		return -1;
+	}
+
+	if (dsi_read(SUN6I_DSI_CMD_CTL_REG) & SUN6I_DSI_CMD_CTL_RX_OVERFLOW) {
+		LOG_E("dsi: DCS read 0x%x rx overflow", cmd);
+		return -1;
+	}
+
+	hdr = dsi_read(SUN6I_DSI_CMD_RX_REG(0));
+
+	switch (hdr & 0x3f) {	// bits 7:6 virtual channel, 5:0 data type
+	case MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_1BYTE:
+	case MIPI_DSI_RX_GENERIC_SHORT_READ_RESPONSE_1BYTE:
+		buf[0] = hdr >> 8;
+		return 1;
+
+	case MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_2BYTE:
+	case MIPI_DSI_RX_GENERIC_SHORT_READ_RESPONSE_2BYTE:
+		buf[0] = hdr >> 8;
+		if (len > 1)
+			buf[1] = hdr >> 16;
+		return len > 1 ? 2 : 1;
+
+	case MIPI_DSI_RX_DCS_LONG_READ_RESPONSE:
+	case MIPI_DSI_RX_GENERIC_LONG_READ_RESPONSE:
+		n = (hdr >> 8) & 0xffff;	// word count
+		if (n > len)
+			n = len;
+		for (size_t i = 0; i < n; i++) {
+			if (i % 4 == 0)
+				val = dsi_read(SUN6I_DSI_CMD_RX_REG(1 + i / 4));
+			buf[i] = val >> (8 * (i % 4));
+		}
+		return n;
+
+	case MIPI_DSI_RX_ACKNOWLEDGE_AND_ERROR_REPORT:
+		LOG_E("dsi: DCS read 0x%x error report 0x%x", cmd, (hdr >> 8) & 0xffff);
+		return -1;
+
+	default:
+		LOG_E("dsi: DCS read 0x%x bad reply 0x%x", cmd, hdr);
+		return -1;
+	}
 }
 
 /*

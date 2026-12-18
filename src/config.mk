@@ -17,6 +17,11 @@ CONFIG_PLATFORM_DEVTERM=y
 CONFIG_LCD_MIPI=y
 #CONFIG_LCD_RGB=y
 
+# uConsole panel: detected at start (default), or force one (select one):
+# V1 = old TXW500170B0, V2 = new TXW500170B0-BL
+#CONFIG_UCONSOLE_PANEL_V1=y
+#CONFIG_UCONSOLE_PANEL_V2=y
+
 # Features
 CONFIG_USE_DCACHE=y
 # CONFIG_USE_PMP=y

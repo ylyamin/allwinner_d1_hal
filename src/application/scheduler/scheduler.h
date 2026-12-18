@@ -9,9 +9,9 @@
 
 #include <stdint.h>
 
-#define TASKS_MAX         8
+#define TASKS_MAX         8				/* at most 8 tasks (task 0 + 7 created) */
 #define TASK_STACK_SIZE   (64 * 1024)   /* Doom runs in a task */
-#define TICK_MS           10          /* time slice */
+#define TICK_MS           10          	/* time slice */
 
 /* Current code becomes task 0 "main"; tasks switch only when they yield */
 void scheduler_init(void);
