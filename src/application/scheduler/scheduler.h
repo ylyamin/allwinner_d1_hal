@@ -66,5 +66,7 @@ void mutex_unlock(struct mutex *m);
 
 /* application/main_scheduler.c: G2D + display engine users (display task, Doom) */
 extern struct mutex display_mutex;
+/* application/main_scheduler.c: keyboard FIFO owner (command task, Doom) */
+extern struct mutex input_mutex;
 
 #endif /* SCHEDULER_H_ */

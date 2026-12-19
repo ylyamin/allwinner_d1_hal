@@ -18,6 +18,9 @@
  *
  * Shared between tasks:
  *   - G2D + display engine: display_mutex (console, statusbar, display, Doom)
+ *   - keyboard FIFO (keys): input_mutex. The command task holds it for each
+ *     round, the "doom" task for the whole game: while Doom runs the keys
+ *     are Doom's, commands wait (UART input stays buffered)
  *   - keyboard, joystick, console text FIFOs and the heap: interrupts off
  *     for one write/allocation (console_task.c, heap.c)
  *
@@ -38,19 +41,7 @@
 #include <scheduler.h>
 
 struct mutex display_mutex;
-
-/* keys -> commands; "doom" runs here until it ends (locks display_mutex
- * itself per frame), so this task has no lock and the big stack */
-static void command_round(void)
-{
-	console_inputs_exec();      /* runs commands, "doom" returns when it ends */
-#ifdef CONFIG_USE_DOOM
-	static int i;
-
-	if (i++ == 100)
-		run_command("doom");
-#endif
-}
+struct mutex input_mutex;
 
 static const struct task_desc app_tasks[] = {
 	/* name        init                 run              period prio stack       lock */
@@ -58,10 +49,8 @@ static const struct task_desc app_tasks[] = {
 	{ "statusbar", statusbar_init,      statusbar_exec,     100,  1,  8 * 1024, &display_mutex },
 	{ "wallpaper", wallpaper_init,      NULL,                 0,  0,  0,        NULL },	/* init only: G2D blit once */
 	{ "display",   display_init,        display_exec,        10,  2, 16 * 1024, &display_mutex },	/* init after console, statusbar, wallpaper: first frame complete */
-	{ "command",   console_inputs_init, command_round,       10,  1, 96 * 1024, NULL },	/* doom */
-#ifdef CONFIG_USE_USB
+	{ "command",   console_inputs_init, console_inputs_exec, 10,  1, 16 * 1024, &input_mutex },	/* "doom": own task, doom_task.c */
 	{ "usb",       usb_init,            usb_exec,            10,  3,  8 * 1024, NULL },
-#endif
 };
 
 int main(void)

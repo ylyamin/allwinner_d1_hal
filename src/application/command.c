@@ -22,7 +22,7 @@
 
 void cmd_help(void);
 extern void logo(void);
-extern void doom_task_run(void);
+extern void doom_start(void);
 void cmd_fan(void);
 void cmd_reset(void);
 
@@ -30,7 +30,7 @@ commands_t commands[] = {
     {.cmd = "help",     .hlp = "show commands", .func = cmd_help,       },
     {.cmd = "version",  .hlp = "show version",  .func = logo,           },
 #ifdef CONFIG_USE_DOOM
-    {.cmd = "doom",     .hlp = "doom game",     .func = doom_task_run,  },
+    {.cmd = "doom",     .hlp = "doom game",     .func = doom_start,     },
 #endif
     {.cmd = "fan",      .hlp = "fan on/off",    .func = cmd_fan,        },
     {.cmd = "reset",    .hlp = "system reset",  .func = cmd_reset,      },

@@ -362,3 +362,40 @@ void doom_task_run(void)
 #endif
     }
 }
+#ifdef CONFIG_USE_SCHEDULER
+/*
+ * "doom" command: Doom runs as its own task "doom" (big stack), the command
+ * returns at once. The task ends when Doom is quit (doom_exit_fnc), its
+ * stack is freed when the slot is reused. It holds input_mutex for the
+ * whole game: the keys are Doom's, the command task waits for the mutex.
+ */
+#define DOOM_STACK  (96 * 1024)
+
+static volatile int doom_task_on;
+
+static void doom_task(void *arg)
+{
+    (void)arg;
+    mutex_lock(&input_mutex);   /* after the command round that started us */
+    doom_task_run();            /* until Doom is quit */
+    mutex_unlock(&input_mutex);
+    doom_task_on = 0;
+}                               /* return: task_exit() */
+
+void doom_start(void)
+{
+    if (doom_task_on) {
+        small_printf("doom: already running\n");
+        return;
+    }
+    doom_task_on = 1;
+    if (create_task("doom", doom_task, NULL, DOOM_STACK) < 0)
+        doom_task_on = 0;
+}
+#else
+/* superloop: Doom runs inside the command until it is quit */
+void doom_start(void)
+{
+    doom_task_run();
+}
+#endif
