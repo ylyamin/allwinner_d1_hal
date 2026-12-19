@@ -5,6 +5,7 @@
  * main() for CONFIG_USE_SCHEDULER=y, used instead of main_superloop.c:
  * every part of the main loop is its own task, described by one line of
  * app_tasks[]: init (once), run (one loop round), period, stack, lock.
+ * A line with run NULL is init only (wallpaper: drawn once), no task.
  *
  * Start (scheduler_start): all inits in table order on task 0 (the order of
  * main_superloop.c: display init after console, statusbar, wallpaper), then
@@ -38,17 +39,11 @@
 
 struct mutex display_mutex;
 
-static void display_init_all(void)
-{
-	wallpaper_init();               /* G2D blit */
-	display_task_init();            /* after console, statusbar, wallpaper: first frame complete */
-}
-
 /* keys -> commands; "doom" runs here until it ends (locks display_mutex
  * itself per frame), so this task has no lock and the big stack */
 static void command_round(void)
 {
-	console_command_handler();      /* runs commands, "doom" returns when it ends */
+	console_inputs_exec();      /* runs commands, "doom" returns when it ends */
 #ifdef CONFIG_USE_DOOM
 	static int i;
 
@@ -58,13 +53,14 @@ static void command_round(void)
 }
 
 static const struct task_desc app_tasks[] = {
-	/* name        init                      run                period prio stack       lock */
-	{ "console",   console_task_init,        console_render,     10,  1,  8 * 1024, &display_mutex },
-	{ "statusbar", statusbar_init,           statusbar,         100,  1,  8 * 1024, &display_mutex },
-	{ "display",   display_init_all,         display_task_exec,  10,  2, 16 * 1024, &display_mutex },
-	{ "command",   console_task_inputs_init, command_round,      10,  1, 96 * 1024, NULL },	/* doom */
+	/* name        init                 run              period prio stack       lock */
+	{ "console",   console_init,        console_exec,        10,  1,  8 * 1024, &display_mutex },
+	{ "statusbar", statusbar_init,      statusbar_exec,     100,  1,  8 * 1024, &display_mutex },
+	{ "wallpaper", wallpaper_init,      NULL,                 0,  0,  0,        NULL },	/* init only: G2D blit once */
+	{ "display",   display_init,        display_exec,        10,  2, 16 * 1024, &display_mutex },	/* init after console, statusbar, wallpaper: first frame complete */
+	{ "command",   console_inputs_init, command_round,       10,  1, 96 * 1024, NULL },	/* doom */
 #ifdef CONFIG_USE_USB
-	{ "usb",       usb_task_init,            usb_task_exec,      10,  3,  8 * 1024, NULL },
+	{ "usb",       usb_init,            usb_exec,            10,  3,  8 * 1024, NULL },
 #endif
 };
 
@@ -75,3 +71,4 @@ int main(void)
 	scheduler_start(app_tasks, ARRAY_SIZE(app_tasks));     /* never returns */
 	return 0;
 }
+

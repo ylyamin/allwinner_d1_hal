@@ -24,7 +24,8 @@ struct task_desc {
 	const char *name;
 	void (*init)(void);         /* run once, in table order, on task 0 before
 	                             * preemption starts (NULL: none) */
-	void (*run)(void);          /* one loop round */
+	void (*run)(void);          /* one loop round (NULL: init only, no task;
+	                             * period, stack, lock unused) */
 	uint32_t period_ms;         /* sleep between rounds (0: run() blocks/yields itself) */
 	int prio;                   /* not used yet */
 	uint32_t stack;             /* stack size in bytes (heap), >= TASK_STACK_MIN */

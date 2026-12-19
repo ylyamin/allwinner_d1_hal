@@ -22,18 +22,18 @@ int main(void)
 {
     heap_init();
 
-    console_task_init();
+    console_init();
     
     statusbar_init();
     
     wallpaper_init();
 
-    display_task_init(); 
+    display_init(); 
 
-    console_task_inputs_init();
+    console_inputs_init();
 
 #ifdef CONFIG_USE_USB
-    usb_task_init();
+    usb_init();
 #endif
     
 #ifdef CONFIG_USE_DOOM
@@ -43,15 +43,15 @@ int main(void)
     while(1)
     {
 #ifdef CONFIG_USE_USB
-        usb_task_exec();
+        usb_exec();
 #endif
-        console_command_handler(); 
+        console_inputs_exec(); 
 
-        console_render();    
+        console_exec();    
         
-        statusbar();
+        statusbar_exec();
         
-        display_task_exec();	
+        display_exec();	
         
 #ifdef CONFIG_USE_DOOM
         if(i++ == 100) run_command("doom");

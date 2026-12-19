@@ -6,9 +6,9 @@
 #include <log.h>
 #include <axp228.h>
 
-void usb_task_init(void)
+void usb_init(void)
 {
-	LOG_D("usb_task_init");
+	LOG_D("usb_init");
 #if defined(CONFIG_PLATFORM_DEVTERM) || defined(CONFIG_PLATFORM_UCONSOLE)
 	axp_USB_control(TWI0,1);
 #endif
@@ -16,7 +16,7 @@ void usb_task_init(void)
 	tuh_init(0);
 }
 
-void usb_task_exec(void)
+void usb_exec(void)
 {
 	tuh_task();
 }

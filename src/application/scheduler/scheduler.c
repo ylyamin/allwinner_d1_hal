@@ -285,7 +285,8 @@ void scheduler_start(const struct task_desc *table, int n)
 			table[i].init();
 
 	for (int i = 0; i < n; i++)
-		create_task(table[i].name, task_loop, (void *)&table[i], table[i].stack);
+		if (table[i].run)               /* init-only line: no task */
+			create_task(table[i].name, task_loop, (void *)&table[i], table[i].stack);
 
 	next_tick = csr_read_time() + TICK;
 	load_start = csr_read_time();

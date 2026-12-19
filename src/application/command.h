@@ -14,6 +14,6 @@ typedef struct
 extern struct fifo_t keyboard_fifo;
 
 void run_command(const char *str);
-void console_command_handler(void);
+void console_inputs_exec(void);
 
 #endif /* COMMAND_H_ */

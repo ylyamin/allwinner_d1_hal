@@ -86,7 +86,7 @@ static void console_fill(void *fb, uint32_t x, uint32_t y, uint32_t fw, uint32_t
         LOG_E("console: fill failed");
 }
 
-void console_task_init(void)
+void console_init(void)
 {
     timing_t timing = LCD_get_param();
     w = timing.lcd_scale_h;
@@ -112,7 +112,7 @@ void console_task_init(void)
     console_task_init_done = 1;
 }
 
-int console_task_init_finish(void)
+int console_init_finish(void)
 {
     return console_task_init_done;
 }
@@ -214,7 +214,7 @@ uint32_t console_new_line_buf_read(int offset)
     return *write_addr;
 }
 
-void console_render(void)
+void console_exec(void)
 {
     if (!fifo_get_available(&console_string_buf_fifo))
         return;
@@ -289,7 +289,7 @@ void statusbar_init(void)
     thermal_init();
 }
 
-void statusbar(void)
+void statusbar_exec(void)
 {
     static unsigned long t;
     static char prev[128];
@@ -402,7 +402,7 @@ uint8_t keyboard_buf[BUFF_SIZE];
 uint8_t mouse_buf[BUFF_SIZE];
 uint8_t joystick_buf[BUFF_SIZE];
 
-void console_task_inputs_init(void)
+void console_inputs_init(void)
 {
 	fifo_init(&keyboard_fifo, keyboard_buf, sizeof(uint8_t), BUFF_SIZE);
     fifo_init(&mouse_fifo, mouse_buf, sizeof(uint8_t), BUFF_SIZE);

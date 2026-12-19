@@ -300,7 +300,7 @@ int doom_task_exec(void)
     return 1;
 }
 
-extern void usb_task_exec(void);
+extern void usb_exec(void);
 
 void doom_task_run(void)
 {
@@ -349,16 +349,16 @@ void doom_task_run(void)
         task_yield();
 #else
 #ifdef CONFIG_USE_USB
-        usb_task_exec();
+        usb_exec();
 #endif
         if (doom_task_exec())
             display_force_frame();
 
-        console_render();    
+        console_exec();    
         
-        statusbar();
+        statusbar_exec();
 
-        display_task_exec();
+        display_exec();
 #endif
     }
 }

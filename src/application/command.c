@@ -140,7 +140,7 @@ static void console_uart_input(void)
     }
 }
 
-void console_command_handler(void)
+void console_inputs_exec(void)
 {
     console_uart_input();
 

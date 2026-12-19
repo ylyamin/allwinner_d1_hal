@@ -153,7 +153,7 @@ void display_configure(void)
 }
 
 /* Source buffers (landscape, before rotation), NULL: keep. Non-NULL also means
- * new content: framebuffer0/1 redrawn by display_task_exec(), framebuffer2 by
+ * new content: framebuffer0/1 redrawn by display_exec(), framebuffer2 by
  * display_force_frame(). E.g. console passes its scroll position after printing */
 void display_set_framebuffer(void *fb0, void *fb1, void *fb2)
 {
@@ -170,16 +170,16 @@ void display_set_framebuffer(void *fb0, void *fb1, void *fb2)
 }
 
 /* Background picture under framebuffer0/1: landscape, framebuffer0 source size
- * (= console), NULL: none. Any time, also before display_task_init() */
+ * (= console), NULL: none. Any time, also before display_init() */
 void display_set_background(void *fb)
 {
 	background = fb;
 	changed0 = changed1 = 1;    /* redraw over the new background */
 }
 
-void display_task_init(void)
+void display_init(void)
 {
-	LOG_D("display_task_init");
+	LOG_D("display_init");
 	timing_t timing = LCD_get_param();
 
 	display_configure();
@@ -202,7 +202,7 @@ void display_task_init(void)
 	LCD_panel_init();
 
 	/* first picture of the sources set so far, before backlight on; sources set
-	 * later are drawn by display_task_exec() */
+	 * later are drawn by display_exec() */
 	if (input_framebuffer0) {
 		framebuffer0_draw(framebuffer0[0]);
 		changed0 = 0;
@@ -264,7 +264,7 @@ static void framebuffer1_draw(void *dst)
 	layer_rotate(g2d_rot_config_framebuffer1, src, dst);
 }
 
-void display_task_exec(void)
+void display_exec(void)
 {
 #if 0
 	display_test_dynamic();
@@ -294,7 +294,7 @@ void display_task_exec(void)
 }
 
 /* Doom layer frame to its back buffer, shown at next vsync. Forced: waits for
- * the last flip instead of skipping like display_task_exec(), no frame lost */
+ * the last flip instead of skipping like display_exec(), no frame lost */
 void display_force_frame(void)
 {
 	if (de_commit_wait())
@@ -354,7 +354,7 @@ uint32_t line_x = 0;
 uint32_t line_y = 0;
 unsigned long ms;
 
-/* Test: moving lines in the console buffer, call from display_task_exec() */
+/* Test: moving lines in the console buffer, call from display_exec() */
 void display_test_dynamic(void)
 {
 	//debug lines in framebuffer for pipe 0
