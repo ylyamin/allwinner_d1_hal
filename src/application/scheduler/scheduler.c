@@ -67,7 +67,7 @@ struct task {
 	struct trap_frame *sp;  /* stopped task: its trap frame (= its sp), the only handle to it */
 	int state;
 	const char *name;
-	uint8_t *stack;         /* start of its 64 KB heap block (NULL for task 0: boot stack) */
+	uint8_t *stack;         /* its heap block, stack_size bytes (NULL for task 0: boot stack) */
 	uint32_t runs;          /* times switched in */
 	uint64_t wake_at;       /* SLEEPING: mtime to become READY */
 	uintptr_t stack_lo;     /* lowest stack address (overflow side) */
@@ -257,10 +257,36 @@ void scheduler_init(void)
 	trap_assign(TRAP_ECALL, scheduler_ecall);
 }
 
-/* Preemption on (CLINT tick every TICK_MS), then task 0 becomes the idle
- * task: runs only when no other task is READY, sleeps in wfi. Never returns. */
-void scheduler_start(void)
+/* Body of every table task: run() rounds, with its lock, period_ms apart */
+static void task_loop(void *arg)
 {
+	const struct task_desc *d = arg;
+
+	while (1) {
+		if (d->lock)
+			mutex_lock(d->lock);
+		d->run();
+		if (d->lock)
+			mutex_unlock(d->lock);
+		if (d->period_ms)
+			task_sleep_ms(d->period_ms);
+	}
+}
+
+/* Inits, tasks, preemption on (CLINT tick every TICK_MS), then task 0
+ * becomes the idle task: runs only when no other task is READY, sleeps in
+ * wfi. Never returns. */
+void scheduler_start(const struct task_desc *table, int n)
+{
+	/* inits in table order: one after another on this task, no other task
+	 * exists yet, so no locks and no ready counter are needed */
+	for (int i = 0; i < n; i++)
+		if (table[i].init)
+			table[i].init();
+
+	for (int i = 0; i < n; i++)
+		create_task(table[i].name, task_loop, (void *)&table[i], table[i].stack);
+
 	next_tick = csr_read_time() + TICK;
 	load_start = csr_read_time();
 	mtimecmp_set(next_tick);
@@ -288,12 +314,17 @@ int scheduler_cpu_load(void)
 	return cpu_load;
 }
 
-int create_task(const char *name, void (*fn)(void *), void *arg)
+int create_task(const char *name, void (*fn)(void *), void *arg, uint32_t stack_size)
 {
-	/* interrupts off: the task table and the heap are shared */
-	uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
 	struct task *t = NULL;
 	int id;
+
+	if (stack_size < TASK_STACK_MIN)
+		stack_size = TASK_STACK_MIN;
+	stack_size = (stack_size + 15) & ~15U;     /* sp must stay 16-byte aligned */
+
+	/* interrupts off: the task table and the heap are shared */
+	uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
 
 	for (id = 1; id < TASKS_MAX; id++) {
 		if (tasks[id].state == TASK_UNUSED || tasks[id].state == TASK_DEAD) {
@@ -303,7 +334,7 @@ int create_task(const char *name, void (*fn)(void *), void *arg)
 	}
 	if (t) {
 		free(t->stack);             /* dead task: its stack is free now */
-		t->stack = aligned_alloc(16, TASK_STACK_SIZE);
+		t->stack = aligned_alloc(16, stack_size);
 	}
 	if (!t || !t->stack) {
 		csr_set_bits_mstatus(mie);
@@ -314,9 +345,9 @@ int create_task(const char *name, void (*fn)(void *), void *arg)
 	/* hand-made trap frame at the top of the new stack, as if the task had
 	 * been stopped by a trap just before task_entry(fn, arg). The first
 	 * resume restores it, mret jumps to task_entry, the stack is empty. */
-	struct trap_frame *f = (struct trap_frame *)(t->stack + TASK_STACK_SIZE) - 1;
+	struct trap_frame *f = (struct trap_frame *)(t->stack + stack_size) - 1;
 	t->stack_lo = (uintptr_t)t->stack;
-	t->stack_size = TASK_STACK_SIZE;
+	t->stack_size = stack_size;
 	stack_fill(t->stack_lo, (uintptr_t)f);      /* unused stack: pattern */
 	memset(f, 0, sizeof(*f));
 	f->mepc = (uintptr_t)task_entry;
