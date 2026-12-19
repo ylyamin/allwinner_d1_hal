@@ -40,10 +40,35 @@ void dcache_clean(void *addr, unsigned long size)
 	else DCACHE_RANGE_OP("0x0295000b", addr, size);
 }
 
-/* DRAM → cache (before the CPU reads what a device WROTE) */
+/* DRAM → cache (before the CPU reads what a device WROTE)
+ *
+ * Invalidate works on whole 64-byte lines. A buffer that does not start or
+ * end on a line boundary shares its first/last line with other data (a
+ * variable, a stack frame): a plain invalidate would throw away what the
+ * CPU wrote there and not yet wrote back. So the partial edge lines are
+ * cleaned + invalidated (written back first), only the lines fully inside
+ * the buffer are just invalidated (as Linux dma_inv_range).
+ * DMA buffers should still be 64-byte aligned and sized: an edge line
+ * written back during the transfer can overwrite what the device wrote. */
 void dcache_invalidate(void *addr, unsigned long size)
 {
-	DCACHE_RANGE_OP("0x02a5000b", addr, size);
+	unsigned long start = (unsigned long)addr;
+	unsigned long end = start + size;
+	unsigned long mask = L1_CACHE_BYTES - 1;
+
+	if (!size)
+		return;
+
+	if (start & mask) {                     /* partial first line */
+		DCACHE_RANGE_OP("0x02b5000b", start, 1);
+		start = (start | mask) + 1;
+	}
+	if (end > start && (end & mask)) {      /* partial last line */
+		DCACHE_RANGE_OP("0x02b5000b", end - 1, 1);
+		end &= ~mask;
+	}
+	if (end > start)                        /* whole lines inside */
+		DCACHE_RANGE_OP("0x02a5000b", start, end - start);
 }
 
 /* Cache → DRAM / Clean Cache (before a device READS) */
