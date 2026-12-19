@@ -56,11 +56,17 @@ static void (*irq_handlers_array[IRQ_NUM_MAX])(void) = {0};
 void handle_interrupt(uint64_t mcause);
 void dummy_irq_handler(void);
 
-static void (*exit_hook)(void);        /* after each interrupt */
+#define MCAUSE_INT          (1UL << 63)
+#define EXC_ECALL_M         11
 
-void irq_exit_assign(void (*func)(void))
+static trap_callback_t trap_callbacks[TRAP_EVENTS];
+
+void trap_assign(enum trap_event event, trap_callback_t fn)
 {
-	exit_hook = func;
+	if (event >= 0 && event < TRAP_EVENTS)
+		trap_callbacks[event] = fn;
+	else
+		tfp_printf("Unknown trap event: %d\n", (int)event);
 }
 
 /* Exception report without printf: tfp_format may itself be what trapped,
@@ -83,41 +89,55 @@ static void report_exception(uint64_t mcause, uint64_t mepc)
 		;
 }
 
-void handle_trap(void)
+/* Length of the instruction at addr: 4, or 2 for a compressed one */
+static uint64_t insn_len(uint64_t addr)
+{
+	return ((*(volatile uint16_t *)addr & 3) == 3) ? 4 : 2;
+}
+
+/*
+ * Called by trap_func with the frame it saved. Returns the frame trap_func
+ * restores and mret's to: this frame, or another one from a callback.
+ */
+struct trap_frame *handle_trap(struct trap_frame *frame)
 {
 	static volatile int in_trap;
 	uint64_t mcause = csr_read_mcause();
-	uint64_t mepc = csr_read_mepc();
+	uint64_t cause  = mcause & ~MCAUSE_INT;
 
 	/* trap while handling a trap: report raw and stop, no recursion */
 	if (in_trap)
-		report_exception(mcause, mepc);
+		report_exception(mcause, frame->mepc);
 	in_trap = 1;
 
-	if (mcause >> 63) {
-		if((mcause & ~(1UL << 63)) < ARRAY_SIZE(interrupt_names))
+	if (mcause & MCAUSE_INT) {
+		if (cause == IRQ_M_TIMER && trap_callbacks[TRAP_TIMER])
 		{
-			//LOG_D("Interrupt %d: %s", (mcause & ~(1UL << 63)), interrupt_names[mcause & ~(1UL << 63)]);
+			frame = trap_callbacks[TRAP_TIMER](frame);
+		}
+		else if (cause < ARRAY_SIZE(interrupt_names))
+		{
+			//LOG_D("Interrupt %d: %s", cause, interrupt_names[cause]);
 			handle_interrupt(mcause);
 		}
 		else
 		{
 			uart_flush();
-			tfp_printf("Unknown interrupt %d\n", (int)(mcause & ~(1UL << 63)));
+			tfp_printf("Unknown interrupt %d\n", (int)cause);
 			while(1)
 				;
-		}	
+		}
+	} else if (cause == EXC_ECALL_M && trap_callbacks[TRAP_ECALL]) {
+		/* return after the ecall, not to it (else it runs forever) */
+		frame->mepc += insn_len(frame->mepc);
+		frame = trap_callbacks[TRAP_ECALL](frame);
 	} else {
-		/* exceptions always stop (the old code also ended in while(1)) */
-		report_exception(mcause, mepc);
+		/* other exceptions always stop */
+		report_exception(mcause, frame->mepc);
 	}
 
 	in_trap = 0;
-
-	/* interrupt done: a scheduler may switch to another task here; this
-	 * task resumes later from this point and returns through trap_func */
-	if (exit_hook)
-		exit_hook();
+	return frame;
 }
 
 void handle_interrupt(uint64_t mcause) {

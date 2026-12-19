@@ -3,7 +3,6 @@
 ifeq ($(CONFIG_USE_SCHEDULER),y)
 SRC +=	$(SRC_DIR)/application/main_scheduler.c
 SRC +=	$(SRC_DIR)/application/scheduler/scheduler.c
-SRC +=	$(SRC_DIR)/application/scheduler/switch.s
 else
 SRC +=	$(SRC_DIR)/application/main_superloop.c
 endif

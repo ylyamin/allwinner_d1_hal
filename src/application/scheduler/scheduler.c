@@ -4,17 +4,24 @@
  * Author: ylyamin
  * Simple preemptive round-robin scheduler, all tasks in M-mode.
  *
- * Tick: CLINT machine timer (mtime 24 MHz, mtimecmp), interrupt every
- * TICK_MS. The tick only asks for a switch (need_switch); the switch itself
- * happens when the interrupt is finished (irq_exit_assign hook), still
- * inside the interrupted task's trap:
+ * One way in, one way out: a task stops only in a trap, and runs again only
+ * by mret from its trap frame (struct trap_frame, irq.h).
+ *   - preempted: CLINT machine timer every TICK_MS (mtime 24 MHz, mtimecmp)
+ *   - gives up the CPU: task_yield / task_sleep_ms / task_exit do "ecall"
+ * Both callbacks are given to irq.c (trap_assign: TRAP_TIMER, TRAP_ECALL);
+ * irq.c knows nothing about tasks.
  *
- *   task A running ──timer──► trap_func: all regs + mepc/mstatus on A's stack
- *                              handle_trap → scheduler_tick (mtimecmp += tick)
- *                              exit hook → schedule → switch_context(A, B)
- *                                 ra, s0-s11, fs0-fs11 on A's stack, A->sp saved
- *                                 sp = B->sp, B's registers back, ret into B
- *   task B continues where it stopped (in its own trap exit or task_yield)
+ *   task A running ──timer / ecall──► trap_func: all regs + mepc/mstatus
+ *                                      on A's stack = A's frame
+ *                                      handle_trap(A frame) → scheduler_*
+ *                                        A->sp = A frame, pick B
+ *                                        return B->sp (B's frame)
+ *                                      trap_func: sp = B frame, regs back, mret
+ *   task B continues where its own trap stopped it
+ *
+ * A new task gets a hand-made frame at the top of its stack: mepc =
+ * task_entry, a0/a1 = function/argument, MPIE = 1. Its first "resume"
+ * starts it.
  *
  * Task 0 "main" is the code that called scheduler_init(), it keeps the boot
  * stack. Other tasks get a stack from the heap. The tick (preemption) runs
@@ -27,13 +34,22 @@
 #include <log.h>
 #include <ccu.h>
 #include <irq.h>
+#include <uart.h>
 #include "scheduler.h"
 
-/* Switch frame of switch.s: 26 words = 208 bytes */
-#define SWITCH_FRAME_WORDS  26
-#define SF_RA               0       /* where the task continues */
-#define SF_S0               1       /* new task: function (task_start calls s0) */
-#define SF_S1               2       /* new task: argument */
+/*
+ * Stack overflow check. Unused stack is filled with STACK_FILL; the lowest
+ * STACK_GUARD bytes of every stack must keep it:
+ * at every tick and every yield/sleep/exit, for the task leaving the CPU:
+ *   - its trap frame above the guard zone? (an overflow that is happening)
+ *   - guard zone intact? (an overflow that happened)
+ * Either fails: report and stop, before the overflow corrupts the heap block
+ * below the stack. "ps" shows the deepest use (high-water mark) per task.
+ */
+#define STACK_FILL          0xDEADBEEFU
+#define STACK_GUARD         256         /* bytes */
+
+extern char __stack[], __stack_size[]; /* boot stack of task 0 (link_app.ld) */
 
 #define TIMER_HZ            24000000UL              /* CLINT mtime clock */
 #define TICK                (TIMER_HZ / 1000 * TICK_MS)
@@ -43,18 +59,19 @@
 enum { TASK_UNUSED, TASK_READY, TASK_SLEEPING, TASK_DEAD };
 
 struct task {
-	uintptr_t sp;           /* saved stack pointer = the ONLY handle to a stopped task's */
+	struct trap_frame *sp;  /* stopped task: its trap frame (= its sp), the only handle to it */
 	int state;
 	const char *name;
 	uint8_t *stack;         /* start of its 64 KB heap block (NULL for task 0: boot stack) */
 	uint32_t runs;          /* times switched in */
 	uint64_t wake_at;       /* SLEEPING: mtime to become READY */
+	uintptr_t stack_lo;     /* lowest stack address (overflow side) */
+	uint32_t stack_size;    /* 0: not checked */
 };
 
 static struct task tasks[TASKS_MAX];	/* in .bss → all zero = all UNUSED at boot */
 static struct task *current;            /* the running task */
 static struct task *idle;               /* task 0 after scheduler_start(), NULL before */
-static volatile int need_switch;        /* set by the tick, done at interrupt exit */
 static volatile uint32_t ticks;
 static uint64_t next_tick;              /* mtime of the next tick */
 
@@ -63,8 +80,8 @@ static volatile uint64_t idle_time;     /* idle time in the current period */
 static uint64_t load_start;             /* mtime the current period started */
 static volatile int cpu_load = -1;      /* % of the last period, -1: not measured yet */
 
-void switch_context(uintptr_t *prev_sp, uintptr_t *next_sp);   /* switch.s */
-void task_start(void);                                          /* switch.s */
+static struct trap_frame *schedule(struct trap_frame *frame);
+static void task_entry(void (*fn)(void *), void *arg);
 
 /*
  * CLINT timer
@@ -83,12 +100,12 @@ static void mtimecmp_set(uint64_t t)
 	CLINT->mtimecmphi = (uint32_t)(t >> 32); // 3. write the real high half → the 64-bit value is complete
 }
 
-/* Machine timer interrupt: next tick, ask for a switch 
+/* Machine timer interrupt (trap_assign TRAP_TIMER): next tick, then switch
  * compare: mtime >= mtimecmp
  * mip.MTIP = 1 (timer interrupt pending) and mie.MTIE = 1 and mstatus.MIE = 1
  * The interrupt stays pending until mtimecmp is moved into the future. That's why the tick handler always writes a new mtimecmp.
 */
-static void scheduler_tick(void)
+static struct trap_frame *scheduler_tick(struct trap_frame *frame)
 {
 	uint64_t now = csr_read_time();
 
@@ -97,7 +114,6 @@ static void scheduler_tick(void)
 	if (next_tick <= now)           /* ticks missed (long interrupt): skip them */
 		next_tick = now + TICK;
 	mtimecmp_set(next_tick);        /* also clears the pending interrupt */
-	need_switch = 1;                /* also wakes sleepers whose time came */
 
 	if (ticks % LOAD_TICKS == 0) {  /* every second: load = not idle */
 		uint64_t period = now - load_start;
@@ -105,16 +121,79 @@ static void scheduler_tick(void)
 		idle_time = 0;
 		load_start = now;
 	}
+	return schedule(frame);         /* time slice over; also wakes sleepers */
+}
+
+/* ecall from task_yield / task_sleep_ms / task_exit (trap_assign TRAP_ECALL):
+ * mepc already points after the ecall */
+static struct trap_frame *scheduler_ecall(struct trap_frame *frame)
+{
+	return schedule(frame);
+}
+
+/*
+ * Stack check
+ */
+
+static inline uintptr_t sp_get(void)
+{
+	uintptr_t sp;
+	__asm__ __volatile__("mv %0, sp" : "=r"(sp));
+	return sp;
+}
+
+static void stack_fill(uintptr_t lo, uintptr_t hi)
+{
+	for (uint32_t *p = (uint32_t *)lo; (uintptr_t)p < hi; p++)
+		*p = STACK_FILL;
+}
+
+/* Bytes ever used: from the top down to the deepest word not STACK_FILL */
+static uint32_t stack_used(const struct task *t)
+{
+	const uint32_t *p = (const uint32_t *)t->stack_lo;
+	const uint32_t *end = (const uint32_t *)(t->stack_lo + t->stack_size);
+
+	while (p < end && *p == STACK_FILL)
+		p++;
+	return (uint32_t)((uintptr_t)end - (uintptr_t)p);
+}
+
+/* Report on the UART by polling and stop: memory below may be damaged */
+static void __attribute__((noreturn)) stack_overflow(const struct task *t, const char *how, uintptr_t sp)
+{
+	csr_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK);
+	uart_flush();
+	tfp_printf("\nstack overflow: task \"%s\", %s, sp 0x%x, stack 0x%x..0x%x\n",
+		   t->name, how, (unsigned)sp, (unsigned)t->stack_lo,
+		   (unsigned)(t->stack_lo + t->stack_size));
+	while (1)
+		;
+}
+
+/* sp: the task's current stack pointer */
+static void stack_check(const struct task *t, uintptr_t sp)
+{
+	const uint32_t *guard = (const uint32_t *)t->stack_lo;
+
+	if (!t->stack_size)
+		return;
+	if (sp < t->stack_lo + STACK_GUARD)
+		stack_overflow(t, "sp in guard zone", sp);
+	for (int i = 0; i < STACK_GUARD / 4; i++)
+		if (guard[i] != STACK_FILL)
+			stack_overflow(t, "guard zone overwritten", sp);
 }
 
 /*
  * Scheduler
  */
 
-/* Next READY task after the current one (round robin), switch to it.
- * Sleepers whose time came become READY. The idle task only when no other
- * task is READY. Interrupts must be off. */
-static void schedule(void)
+/* In a trap only (interrupts off). frame: the current task's trap frame.
+ * Next READY task after the current one (round robin); returns its frame,
+ * trap_func resumes it. Sleepers whose time came become READY. The idle
+ * task only when no other task is READY. */
+static struct trap_frame *schedule(struct trap_frame *frame)
 {
 	struct task *prev = current, *next = NULL;
 	uint64_t now = csr_read_time();
@@ -131,24 +210,18 @@ static void schedule(void)
 			break;
 		}
 	}
+	/* the frame is the lowest point of prev's stack right now */
+	stack_check(prev, (uintptr_t)frame);
+
 	if (!next)
 		next = idle;                /* nothing to do (NULL before start) */
 	if (!next || next == prev)
-		return;
+		return frame;               /* prev continues */
 
+	prev->sp = frame;               /* prev resumes from here when picked again */
 	current = next;
 	next->runs++;
-	switch_context(&prev->sp, &next->sp);
-	/* prev continues here when it is picked again */
-}
-
-/* End of every interrupt (irq_exit_assign): preempt if the tick asked */
-static void scheduler_irq_exit(void)
-{
-	if (need_switch) {
-		need_switch = 0;
-		schedule();
-	}
+	return next->sp;
 }
 
 /* Current code becomes task 0. Tasks switch only when they yield (no tick
@@ -160,8 +233,16 @@ void scheduler_init(void)
 	current->state = TASK_READY;
 	current->runs = 1;
 
-	irq_assign(IRQ_M_TIMER, scheduler_tick);
-	irq_exit_assign(scheduler_irq_exit);
+	/* boot stack: fill its free part below sp (minus a margin for this
+	 * function), interrupts off so no trap frame is there meanwhile */
+	uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
+	current->stack_size = (uint32_t)(uintptr_t)__stack_size;
+	current->stack_lo = (uintptr_t)__stack - current->stack_size;
+	stack_fill(current->stack_lo, sp_get() - 256);
+	csr_set_bits_mstatus(mie);
+
+	trap_assign(TRAP_TIMER, scheduler_tick);    /* timer off until scheduler_start() */
+	trap_assign(TRAP_ECALL, scheduler_ecall);
 }
 
 /* Preemption on (CLINT tick every TICK_MS), then task 0 becomes the idle
@@ -218,15 +299,24 @@ int create_task(const char *name, void (*fn)(void *), void *arg)
 		return -1;
 	}
 
-	/* fake switch frame at the top of the new stack: the first switch_context
-	 * into this task "restores" it and ret jumps to task_start */
-	uintptr_t *sp = (uintptr_t *)(t->stack + TASK_STACK_SIZE) - SWITCH_FRAME_WORDS;
-	memset(sp, 0, SWITCH_FRAME_WORDS * sizeof(uintptr_t));
-	sp[SF_RA] = (uintptr_t)task_start;
-	sp[SF_S0] = (uintptr_t)fn;
-	sp[SF_S1] = (uintptr_t)arg;
+	/* hand-made trap frame at the top of the new stack, as if the task had
+	 * been stopped by a trap just before task_entry(fn, arg). The first
+	 * resume restores it, mret jumps to task_entry, the stack is empty. */
+	struct trap_frame *f = (struct trap_frame *)(t->stack + TASK_STACK_SIZE) - 1;
+	t->stack_lo = (uintptr_t)t->stack;
+	t->stack_size = TASK_STACK_SIZE;
+	stack_fill(t->stack_lo, (uintptr_t)f);      /* unused stack: pattern */
+	memset(f, 0, sizeof(*f));
+	f->mepc = (uintptr_t)task_entry;
+	f->a[0] = (uintptr_t)fn;
+	f->a[1] = (uintptr_t)arg;
+	__asm__ __volatile__("mv %0, gp" : "=r"(f->gp));   /* same globals for all */
+	__asm__ __volatile__("mv %0, tp" : "=r"(f->tp));
+	/* mret: M-mode (MPP = 3), interrupts on (MPIE = 1), FPU state (FS) as now */
+	f->mstatus = (csr_read_mstatus() & ~(uint64_t)MSTATUS_MIE_BIT_MASK) |
+		     MSTATUS_MPIE_BIT_MASK | MSTATUS_MPP_BIT_MASK;
 
-	t->sp = (uintptr_t)sp;
+	t->sp = f;
 	t->name = name;
 	t->runs = 0;
 	t->state = TASK_READY;          /* picked from the next switch on */
@@ -235,27 +325,31 @@ int create_task(const char *name, void (*fn)(void *), void *arg)
 	return id;
 }
 
+/* ecall: trap into scheduler_ecall, which may run other tasks. The trap
+ * saves mstatus.MIE (as MPIE) and mret restores it: when this task runs
+ * again, interrupts are as they were before the ecall. */
+static inline void trap_schedule(void)
+{
+	__asm__ __volatile__("ecall" ::: "memory");
+}
+
 void task_yield(void)
 {
-	uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
-
-	need_switch = 0;
-	schedule();
-	csr_set_bits_mstatus(mie);      /* back in this task: interrupts as before */
+	trap_schedule();
 }
 
 /* SLEEPING until mtime reaches wake_at: not picked until then. Woken by the
  * next schedule() after that time, at the latest by the next tick. */
 void task_sleep_ms(unsigned long ms)
 {
+	/* interrupts off: no tick between the state change and the ecall */
 	uint64_t mie = csr_read_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK) & MSTATUS_MIE_BIT_MASK;
 
 	if (current != idle) {
 		current->wake_at = csr_read_time() + (uint64_t)ms * (TIMER_HZ / 1000);
 		current->state = TASK_SLEEPING;
 	}
-	need_switch = 0;
-	schedule();
+	trap_schedule();
 	csr_set_bits_mstatus(mie);
 }
 
@@ -264,9 +358,17 @@ void task_exit(void)
 	csr_clr_bits_mstatus(MSTATUS_MIE_BIT_MASK);
 	if (current != &tasks[0])
 		current->state = TASK_DEAD;     /* stack freed when the slot is reused */
-	schedule();                         /* a dead task is never picked again */
+	trap_schedule();                    /* a dead task is never picked again */
 	while (1)
 		;
+}
+
+/* First code of every created task (mret from its hand-made frame):
+ * fn, arg arrive in a0, a1. A task that returns ends. */
+static void task_entry(void (*fn)(void *), void *arg)
+{
+	fn(arg);
+	task_exit();
 }
 
 /* Test and set with interrupts off: on one CPU no other task can run between
@@ -297,11 +399,13 @@ void scheduler_ps(void)
 
 	small_printf("tick %d ms, ticks %d, CPU load %d%%, running: %s\n",
 		     TICK_MS, (int)ticks, cpu_load, current->name);
-	small_printf(" id      name  state   runs\n");
+	small_printf(" id      name  state   runs  stack used\n");
 	for (int i = 0; i < TASKS_MAX; i++) {
 		if (tasks[i].state == TASK_UNUSED)
 			continue;
-		small_printf("%3d %9s %6s %6d\n", i, tasks[i].name,
-			     state_names[tasks[i].state], (int)tasks[i].runs);
+		small_printf("%3d %9s %6s %6d  %5d of %d KB\n", i, tasks[i].name,
+			     state_names[tasks[i].state], (int)tasks[i].runs,
+			     (int)(stack_used(&tasks[i]) + 1023) / 1024,
+			     (int)tasks[i].stack_size / 1024);
 	}
 }

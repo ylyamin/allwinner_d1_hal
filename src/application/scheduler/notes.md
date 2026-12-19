@@ -175,29 +175,23 @@ TASK B   __/‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾�
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-Suggested order
 #	Step	Why here
 1	Stack canary + high-water mark in ps	Cheap (~20 lines), and it's your safety net for every later refactor: a broken frame or a stack overflow shows up immediately.
-2	One trap frame for switch and exception	The foundation: removes switch.s, leaves one resume path (mret).
+
+2	implement One trap frame for switch and exception. The foundation: removes switch.s, leaves one resume path (mret).
+But I don't want handle_trap to link to scheduller. scheduller should assign callback for ecall and timer
+
 3	Separate interrupt stack	After step 2 it's a 3-line change in trap_func. Moving it up lets you shrink task stacks right away and keeps the canaries meaningful (task stacks then measure only the task's own usage).
+
 4	Task descriptor: init and run separated (your step 2, see below)	Cleans up main_scheduler.c before adding priorities, so the priority becomes just another field.
+
 5	Wait queues + semaphore (ISR can give) + blocking mutex	Removes polling and busy-yield. Must come before priorities: with strict priorities, a high-priority task that polls or busy-yields starves everything below it.
+
 6	Priorities	Only useful once tasks block properly (step 5).
+
 7	Optional: tickless idle	Needs a clean "next wake-up time", which steps 5–6 provide.
 Each step in more detail
+
 1. Stack canary
 In create_task, fill the whole stack with 0xDEADBEEF before building the frame.
 ps scans from the bottom of the stack for the first word that is not the pattern: used = top - that address. Show used/size per task.
@@ -211,10 +205,15 @@ create_task builds a fake trap frame (mepc = fn, a0 = arg, ra = task_exit, valid
 Delete switch.s and irq_exit_assign.
 Test: the existing demo works unchanged: ps shows runs growing, a never-yielding spin task still gets preempted, and DOOM runs.
 Bonus: a faulting task can now be marked DEAD instead of freezing the whole system.
+
+
+
 3. ISR stack
 A 16 KB __isr_stack in the linker script or a static array. In trap_func: mv a0, sp; la sp, __isr_stack_top; call handle_trap; mv sp, a0.
 Add a canary on the ISR stack too, shown in ps as "isr".
 Test: the task stacks' high-water marks drop by the handler depth, and the ISR stack shows its own usage.
+
+
 4. Task descriptor (your "task init and execution implemented differently")
 
 I understood this step as separating a task's init from its loop, instead of the current "init inside the task + tasks_ready counter" pattern. One clean way is a static table:
@@ -247,14 +246,14 @@ sem_post(s) / sem_post_from_isr(s): if a waiter exists, make it READY and set ne
 Rebuild mutex_lock/unlock on the same wait list (plus an owner field).
 First users: UART RX, USB keyboard input, G2D completion (g2d_wait) and the audio refill, each with an ISR giving a semaphore instead of the task polling.
 Test: CPU load drops, because tasks no longer poll. The console reacts to a keypress without the 10 ms polling delay.
+
 6. Priorities
 In schedule(): choose the READY task with the highest prio, round robin among equal ones. Idle stays the lowest.
 A suggested order: audio > USB/input > display > console/statusbar > command/DOOM.
 Watch for priority inversion with the display mutex: a low-priority DOOM holding the mutex while display waits. Simple fix: priority inheritance in mutex_lock (the owner temporarily gets the waiter's priority).
 Test: audio stays glitch-free and input stays responsive while DOOM runs at full speed.
+
 7. Tickless idle (optional)
 In the idle task, program mtimecmp to the nearest wake_at (or "far away" if nothing sleeps) instead of the next 10 ms tick.
 Time slicing among equal-priority READY tasks still needs the periodic tick, so only stop the tick while idle.
 Test: the tick count stops growing while idle, and sleep times stay correct.
-
-Each step leaves a working system, so you can commit after every one of them and catch regressions early. I can draft any step as a patch or text for you to apply.

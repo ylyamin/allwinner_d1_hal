@@ -29,11 +29,16 @@
  */
 
 
-/* Trap frame: integer regs 0..232, FP regs 240..392, fcsr 400, mepc 408,
- * mstatus 416, 424 unused (16-byte alignment). mepc/mstatus are per trap:
- * the scheduler may run other tasks (with their own traps) before this
- * trap returns. */
-.equ TRAP_FRAME, 432 # constant: 432 bytes for the saved registers
+/* Trap frame (struct trap_frame in irq.h): integer regs 0..232,
+ * FP temp/arg regs 240..392, fcsr 400, mepc 408, mstatus 416,
+ * FP saved regs fs0..fs11 424..512, 520 unused (16-byte alignment).
+ *
+ * The frame is the full state of the interrupted code. handle_trap(frame)
+ * returns the frame to resume: the same one, or (scheduler) the frame of
+ * another task saved by its own earlier trap. Everything is restored from
+ * the returned frame and mret jumps to its mepc: one resume path for
+ * interrupts, exceptions and task switches. */
+.equ TRAP_FRAME, 528 # constant: 528 bytes for the saved registers
 
 /* mtvec direct mode: handler address 4-byte aligned (low 2 bits = mode) */
 .section .text.trap, "ax", @progbits
@@ -98,9 +103,35 @@ trap_func:
 	sd	t0,   408(sp)
 	csrr	t0, mstatus		# MPIE/MPP of this trap
 	sd	t0,   416(sp)
+	fsd	fs0,  424(sp)		# FP saved regs: another task may change them
+	fsd	fs1,  432(sp)
+	fsd	fs2,  440(sp)
+	fsd	fs3,  448(sp)
+	fsd	fs4,  456(sp)
+	fsd	fs5,  464(sp)
+	fsd	fs6,  472(sp)
+	fsd	fs7,  480(sp)
+	fsd	fs8,  488(sp)
+	fsd	fs9,  496(sp)
+	fsd	fs10, 504(sp)
+	fsd	fs11, 512(sp)
 
-	call	handle_trap		# calls the C function handle_trap (may switch tasks)
+	mv	a0, sp				# argument: address of this frame
+	call	handle_trap		# C: a0 = frame to resume (this or another task's)
+	mv	sp, a0				# continue on the stack of the returned frame
 
+	fld	fs0,  424(sp)
+	fld	fs1,  432(sp)
+	fld	fs2,  440(sp)
+	fld	fs3,  448(sp)
+	fld	fs4,  456(sp)
+	fld	fs5,  464(sp)
+	fld	fs6,  472(sp)
+	fld	fs7,  480(sp)
+	fld	fs8,  488(sp)
+	fld	fs9,  496(sp)
+	fld	fs10, 504(sp)
+	fld	fs11, 512(sp)
 	ld	t0,   416(sp)
 	csrw	mstatus, t0		# this trap's MPIE/MPP back (MIE stays 0 until mret)
 	ld	t0,   408(sp)
@@ -159,7 +190,7 @@ trap_func:
 	ld	t5,  224(sp)
 	ld	t6,  232(sp)
 
-	addi	sp, sp, TRAP_FRAME		# sp = sp + 432: give the stack space back
+	addi	sp, sp, TRAP_FRAME		# sp = sp + 528: give the stack space back
 	mret							# returns
 
 .global Reset_Handler
