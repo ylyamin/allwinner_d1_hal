@@ -40,6 +40,18 @@
  * interrupts, exceptions and task switches. */
 .equ TRAP_FRAME, 528 # constant: 528 bytes for the saved registers
 
+/* ISR stack: the trap frame goes on the interrupted stack (it belongs to
+ * that code), the C handlers run here. So a task stack needs room only for
+ * one trap frame, not for the deepest interrupt handler. */
+.equ ISR_STACK_SIZE, 16384
+
+.section .bss.isr_stack, "aw", @nobits
+.align 4							# 16-byte aligned (sp rule)
+.global __isr_stack, __isr_stack_top
+__isr_stack:
+	.space	ISR_STACK_SIZE
+__isr_stack_top:
+
 /* mtvec direct mode: handler address 4-byte aligned (low 2 bits = mode) */
 .section .text.trap, "ax", @progbits
 .align 2
@@ -117,8 +129,14 @@ trap_func:
 	fsd	fs11, 512(sp)
 
 	mv	a0, sp				# argument: address of this frame
-	call	handle_trap		# C: a0 = frame to resume (this or another task's)
-	mv	sp, a0				# continue on the stack of the returned frame
+	la	t0, __isr_stack		# t0, t1 are saved already: free to use
+	la	t1, __isr_stack_top
+	bltu	sp, t0, 1f		# below the ISR stack: switch
+	bltu	sp, t1, 2f		# already on it (trap inside a handler): stay,
+							# a reset to the top would overwrite the outer handler
+1:	mv	sp, t1				# C handlers run on the ISR stack
+2:	call	handle_trap		# C: a0 = frame to resume (this or another task's)
+	mv	sp, a0				# back to the stack of the returned frame
 
 	fld	fs0,  424(sp)
 	fld	fs1,  432(sp)

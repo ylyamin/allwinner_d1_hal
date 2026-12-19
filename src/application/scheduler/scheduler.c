@@ -43,13 +43,18 @@
  * at every tick and every yield/sleep/exit, for the task leaving the CPU:
  *   - its trap frame above the guard zone? (an overflow that is happening)
  *   - guard zone intact? (an overflow that happened)
- * Either fails: report and stop, before the overflow corrupts the heap block
- * below the stack. "ps" shows the deepest use (high-water mark) per task.
+ * The ISR stack (board_start.s: C trap handlers run there, trap frames stay
+ * on the task stacks) is checked the same way at every tick and yield, with
+ * the sp of the handler.
+ * Either fails: report and stop, before the overflow corrupts the memory
+ * below the stack. "ps" shows the deepest use (high-water mark) per task
+ * and for "isr".
  */
 #define STACK_FILL          0xDEADBEEFU
 #define STACK_GUARD         256         /* bytes */
 
 extern char __stack[], __stack_size[]; /* boot stack of task 0 (link_app.ld) */
+extern char __isr_stack[], __isr_stack_top[];  /* board_start.s */
 
 #define TIMER_HZ            24000000UL              /* CLINT mtime clock */
 #define TICK                (TIMER_HZ / 1000 * TICK_MS)
@@ -72,6 +77,7 @@ struct task {
 static struct task tasks[TASKS_MAX];	/* in .bss → all zero = all UNUSED at boot */
 static struct task *current;            /* the running task */
 static struct task *idle;               /* task 0 after scheduler_start(), NULL before */
+static struct task isr = { .name = "isr" };    /* not a task: only its stack, for the check and ps */
 static volatile uint32_t ticks;
 static uint64_t next_tick;              /* mtime of the next tick */
 
@@ -212,6 +218,7 @@ static struct trap_frame *schedule(struct trap_frame *frame)
 	}
 	/* the frame is the lowest point of prev's stack right now */
 	stack_check(prev, (uintptr_t)frame);
+	stack_check(&isr, sp_get());    /* this code runs on the ISR stack */
 
 	if (!next)
 		next = idle;                /* nothing to do (NULL before start) */
@@ -239,6 +246,11 @@ void scheduler_init(void)
 	current->stack_size = (uint32_t)(uintptr_t)__stack_size;
 	current->stack_lo = (uintptr_t)__stack - current->stack_size;
 	stack_fill(current->stack_lo, sp_get() - 256);
+
+	/* ISR stack: not in a trap now, so all of it is free */
+	isr.stack_lo = (uintptr_t)__isr_stack;
+	isr.stack_size = (uint32_t)(__isr_stack_top - __isr_stack);
+	stack_fill(isr.stack_lo, (uintptr_t)__isr_stack_top);
 	csr_set_bits_mstatus(mie);
 
 	trap_assign(TRAP_TIMER, scheduler_tick);    /* timer off until scheduler_start() */
@@ -408,4 +420,7 @@ void scheduler_ps(void)
 			     (int)(stack_used(&tasks[i]) + 1023) / 1024,
 			     (int)tasks[i].stack_size / 1024);
 	}
+	small_printf("  - %9s      -      -  %5d of %d KB\n", isr.name,
+		     (int)(stack_used(&isr) + 1023) / 1024,
+		     (int)isr.stack_size / 1024);
 }
