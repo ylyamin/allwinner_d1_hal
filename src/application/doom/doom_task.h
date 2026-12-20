@@ -1,9 +1,9 @@
 #ifndef DOOM_TASK_H_
 #define DOOM_TASK_H_
 
-void doom_task_init(void);
-int  doom_task_exec(void);
-void doom_task_run(void);
-void doom_start(void);      /* "doom" command: scheduler: new task "doom", superloop: runs it */
+int  doom_start(void);      /* start a game: 0 if it cannot (heap too small) */
+int  doom_exec(void);       /* one round: sound, keys, frame; 0 after quit */
+void doom_run(void);        /* "doom" command: scheduler: task "doom",
+                             * superloop: the game loop until quit */
 
 #endif /*  DOOM_TASK_H_ */

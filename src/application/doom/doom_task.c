@@ -25,8 +25,8 @@ extern struct fifo_t joystick_fifo;
 
 extern uint32_t *doom_framebuffer;
 
-uint8_t doom_inited = 0;
-uint8_t doom_run = 0;
+static uint8_t doom_inited;    /* doom_setup() done (once) */
+static volatile uint8_t doom_running;    /* game running, 0 after quit */
 
 void doom_print_fnc(const char* fmt)
 {
@@ -224,14 +224,15 @@ static void doom_sound_fill(int16_t *b, int frames)
 
 void doom_exit_fnc(int code)
 {
-    doom_run = 0;
+    doom_running = 0;
     de_pipe(1,0);
 #ifdef CONFIG_USE_AUDIO
     audio_stop();
 #endif
 }
 
-void doom_task_init(void)
+/* Once: PureDOOM callbacks and its own init (loads the WAD, allocates) */
+static void doom_setup(void)
 {
     doom_set_print(doom_print_fnc);
     doom_set_malloc(doom_malloc_fnc, doom_free_fnc);
@@ -254,8 +255,37 @@ uint8_t key, previous_key, frame_cnt;
 extern int I_GetTime(void);
 static int last_tic;
 
-int doom_task_exec(void)
+/* Start a game: 0 if it cannot start (heap too small) */
+int doom_start(void)
 {
+    if (!doom_inited) {
+        if (!doom_heap_ok())
+            return 0;
+        doom_setup();
+        display_set_framebuffer(NULL, NULL, doom_framebuffer);
+        doom_inited = 1;
+    }
+
+    doom_running = 1;
+    de_pipe(1,1);
+    last_tic = I_GetTime();
+
+#ifdef CONFIG_USE_AUDIO
+    snd_wr = snd_rd = snd_frac = 0;
+    music_reset();
+    doom_sound_pump();
+    audio_start(doom_sound_fill);
+#endif
+    return 1;
+}
+
+/* One round: sound, keys, a frame when a tic (35/s) passed.
+ * 0 when the game was quit (doom_exit_fnc) */
+int doom_exec(void)
+{
+#ifdef CONFIG_USE_AUDIO
+    doom_sound_pump();
+#endif
 
     if(fifo_empty(&keyboard_fifo) != 1)
     {
@@ -276,14 +306,13 @@ int doom_task_exec(void)
         ( joystick_out.bit.y_down )  ? doom_key_down(DOOM_KEY_DOWN_ARROW ) : doom_key_up(DOOM_KEY_DOWN_ARROW );
     }
 
-    /* 35 tics/s */
     int now = I_GetTime();
     if (now == last_tic)
-        return 0;
+        return doom_running;            /* no new tic yet */
 
     while (last_tic != now)
     {
-        doom_force_update();
+        doom_force_update();        /* may quit: doom_exit_fnc */
         last_tic++;
 
         /* key release after 2 tics */
@@ -295,107 +324,57 @@ int doom_task_exec(void)
         previous_key = key;
     }
 
-    //doom_button_up(doom_button_t button);
-    //doom_mouse_move(int delta_x, int delta_y);
-    return 1;
+    if (doom_running)
+        display_force_frame();
+    return doom_running;
 }
 
-extern void usb_exec(void);
-
-void doom_task_run(void)
-{
-    if (!doom_inited && !doom_heap_ok())
-        return;                     /* back to the console */
-
-    doom_run = 1;
-
-#ifdef CONFIG_USE_SCHEDULER
-    /* display engine is shared with the display task */
-    mutex_lock(&display_mutex);
-#endif
-    if(!doom_inited)
-    {
-        doom_task_init();
-        display_set_framebuffer(NULL, NULL, doom_framebuffer);
-        doom_inited = 1;
-    }
-
-    de_pipe(1,1);
-#ifdef CONFIG_USE_SCHEDULER
-    mutex_unlock(&display_mutex);
-#endif
-
-    last_tic = I_GetTime();
-
-#ifdef CONFIG_USE_AUDIO
-    snd_wr = snd_rd = snd_frac = 0;
-    music_reset();
-    doom_sound_pump();
-    audio_start(doom_sound_fill);
-#endif
-
-    while(doom_run)
-    {
-#ifdef CONFIG_USE_AUDIO
-        doom_sound_pump();
-#endif
-#ifdef CONFIG_USE_SCHEDULER
-        /* usb, console, statusbar and display run as their own tasks; a frame
-         * (and de_pipe in doom_exit_fnc) uses G2D/DE: under display_mutex */
-        mutex_lock(&display_mutex);
-        if (doom_task_exec())
-            display_force_frame();
-        mutex_unlock(&display_mutex);
-        task_yield();
-#else
-#ifdef CONFIG_USE_USB
-        usb_exec();
-#endif
-        if (doom_task_exec())
-            display_force_frame();
-
-        console_exec();    
-        
-        statusbar_exec();
-
-        display_exec();
-#endif
-    }
-}
 #ifdef CONFIG_USE_SCHEDULER
 /*
- * "doom" command: Doom runs as its own task "doom" (big stack), the command
- * returns at once. The task ends when Doom is quit (doom_exit_fnc), its
- * stack is freed when the slot is reused. It holds input_mutex for the
- * whole game: the keys are Doom's, the command task waits for the mutex.
+ * "doom" command: Doom as its own task "doom", the command returns at once.
+ * input_mutex for the whole game: the keys are Doom's, the command task
+ * waits. display_mutex for each round: G2D/DE are shared with the display
+ * task. Quit: the task ends, its stack is freed when the slot is reused.
  */
-#define DOOM_STACK  (96 * 1024)
-
-static volatile int doom_task_on;
-
 static void doom_task(void *arg)
 {
     (void)arg;
-    mutex_lock(&input_mutex);   /* after the command round that started us */
-    doom_task_run();            /* until Doom is quit */
-    mutex_unlock(&input_mutex);
-    doom_task_on = 0;
-}                               /* return: task_exit() */
+    mutex_lock(&input_mutex);
 
-void doom_start(void)
-{
-    if (doom_task_on) {
-        small_printf("doom: already running\n");
-        return;
+    mutex_lock(&display_mutex);
+    int run = doom_start();
+    mutex_unlock(&display_mutex);
+
+    while (run) {
+        mutex_lock(&display_mutex);
+        run = doom_exec();
+        mutex_unlock(&display_mutex);
+        task_yield();
     }
-    doom_task_on = 1;
-    if (create_task("doom", doom_task, NULL, DOOM_STACK) < 0)
-        doom_task_on = 0;
+    mutex_unlock(&input_mutex);
+}
+
+void doom_run(void)
+{
+    create_task("doom", doom_task, NULL, 96 * 1024);
 }
 #else
-/* superloop: Doom runs inside the command until it is quit */
-void doom_start(void)
+extern void usb_exec(void);
+
+/* "doom" command: the game is the main loop until it is quit */
+void doom_run(void)
 {
-    doom_task_run();
+    if (!doom_start())
+        return;                     /* back to the console */
+
+    while (doom_exec())
+    {
+#ifdef CONFIG_USE_USB
+        usb_exec();
+#endif
+        console_exec();
+        statusbar_exec();
+        display_exec();
+    }
 }
 #endif
