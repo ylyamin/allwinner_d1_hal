@@ -12,6 +12,7 @@ typedef struct
 } commands_t;
 
 extern struct fifo_t keyboard_fifo;
+extern const char *cmd_args;   /* arguments of the running command */
 
 void run_command(const char *str);
 void console_inputs_exec(void);

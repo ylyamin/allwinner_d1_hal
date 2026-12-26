@@ -73,6 +73,9 @@ SRC-$(CONFIG_USE_DOOM) +=	$(SRC_DIR)/external/puredoom/src/DOOM/w_wad.c
 SRC-$(CONFIG_USE_DOOM) +=	$(SRC_DIR)/external/puredoom/src/DOOM/wi_stuff.c
 SRC-$(CONFIG_USE_DOOM) +=	$(SRC_DIR)/external/puredoom/src/DOOM/z_zone.c
 
+SRC-$(CONFIG_USE_FAT32) +=	$(SRC_DIR)/external/fat32/fat.c
+INC +=	$(SRC_DIR)/external/fat32
+
 SRC +=	$(SRC_DIR)/external/tinyprintf/tinyprintf.c
 
 # tlsf.c is compiled via tlsf_port.c (no libc / libgcc)

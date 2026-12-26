@@ -16,6 +16,9 @@
 #ifdef CONFIG_USE_AUDIO
 #include <audio.h>
 #endif
+#ifdef CONFIG_USE_FAT32
+#include <fs.h>
+#endif
 #ifdef CONFIG_USE_SCHEDULER
 #include <scheduler.h>
 #endif
@@ -39,6 +42,9 @@ commands_t commands[] = {
     {.cmd = "twi",      .hlp = "TWI0 bus scan", .func = twi_test, },
 #ifdef CONFIG_USE_SMHC
     {.cmd = "sd",       .hlp = "SD card init + read test", .func = smhc_test, },
+#endif
+#ifdef CONFIG_USE_FAT32
+    {.cmd = "ls",       .hlp = "list folder: ls [path]", .func = cmd_ls, },
 #endif
 #ifdef CONFIG_USE_SCHEDULER
     {.cmd = "ps",       .hlp = "task list", .func = scheduler_ps, },
@@ -91,14 +97,25 @@ void cmd_fan(void)
 }
 
 
+/* Text after the command word, e.g. "games" for "ls games"; "" if none */
+const char *cmd_args = "";
+
 void console_find_command(const char *str, size_t n)
 {
     int cmd_found = 0, cmd_num = 0;
+    size_t word = 0;
+
+    while(word < n && str[word] != ' ')     /* command = first word */
+        word++;
+    cmd_args = str + word;
+    while(*cmd_args == ' ')
+        cmd_args++;
+
     if(str[0])
     {
         for(int i = 0; i < ARRAY_SIZE(commands); i++)
         {
-            if(strncmp(commands[i].cmd, str, n) == 0)
+            if(strncmp(commands[i].cmd, str, word) == 0)
             { cmd_found = 1; cmd_num = i; }
         }
 
