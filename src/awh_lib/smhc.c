@@ -134,30 +134,47 @@ static int smhc_clock_update(void)
 	return SMHC_OK;
 }
 
-/* card clock = module clock / (2 * div) */
+/*
+ * Card clock in "new timing mode" (timing mode 1), as the Allwinner D1 SPL
+ * (sun20iw1p1 mmc_bsp.c) and Linux (sun20i_d1_cfg: needs_new_timings) do:
+ *   - SMHC_NTSR bit 31 = 1, sample delay (bits 5:4) = 0, DRV_DL bits 16/17 = 0
+ *   - module clock (CCU) = 2 x card clock, internal divider CLKDIV[7:0] = 0
+ * In the old timing mode (NTSR = 0) reads worked, but the card's CRC status
+ * after a write was sampled wrong: every write failed with a data CRC error.
+ * CCU SMHC0_CLK_REG: gate 31, source 26:24, N (2^N) 9:8, M (M+1) 3:0.
+ */
 static int smhc_clock_set(uint32_t freq)
 {
-	uint32_t src_clk, src;
+	uint32_t mod = 2 * freq;
+	uint32_t src_clk, src, div, n = 0;
 
-	if (freq <= 400000) { src = 0; src_clk = ccu_clk_hosc_get(); }       /* 24 MHz */
+	if (mod <= 4000000) { src = 0; src_clk = ccu_clk_hosc_get(); }       /* 24 MHz */
 	else                { src = 1; src_clk = ccu_perip_x1_clk_get(); }   /* 600 MHz */
 
-	CCU->SMHC0_CLK_REG = BV(31) | (src << 24);
-	delay_us(10);
+	div = (src_clk + mod - 1) / mod;                 /* round up: not faster than asked */
+	if (div == 0) div = 1;
+	while (div > 16 && n < 3) {                      /* M is 1..16, then pre-divide 2^N */
+		n++;
+		div = (div + 1) / 2;
+	}
+	if (div > 16) div = 16;
 
 	SMHC0->SMHC_CLKDIV &= ~BV(16);                   /* card clock off */
 	if (smhc_clock_update()) return SMHC_ERR;
 
-	uint32_t div = (src_clk + 2 * freq - 1) / (2 * freq);
-	if (div > 0xff) div = 0xff;
+	CCU->SMHC0_CLK_REG = (src << 24) | (n << 8) | (div - 1);   /* module clock off, set */
+	SMHC0->SMHC_NTSR = BV(31);                       /* new timing mode, sample delay 0 */
+	SMHC0->SMHC_DRV_DL &= ~(BV(16) | BV(17));        /* output delay 0 */
+	CCU->SMHC0_CLK_REG |= BV(31);                    /* module clock on */
+	delay_us(10);
 
-	SMHC0->SMHC_CLKDIV = div;
+	SMHC0->SMHC_CLKDIV &= ~0xff;                     /* internal divider: 1 */
 	if (smhc_clock_update()) return SMHC_ERR;
 
 	SMHC0->SMHC_CLKDIV |= BV(16);                    /* card clock on */
 	if (smhc_clock_update()) return SMHC_ERR;
 
-	card_freq = freq;
+	card_freq = src_clk / (1U << n) / div / 2;
 	return SMHC_OK;
 }
 
@@ -209,10 +226,16 @@ struct smhc_des {
 static struct smhc_des des_table[DES_NUM] __attribute__((aligned(64)));
 #endif
 
-static int smhc_dma_ok(const uint8_t *buf, uint32_t bytes)
+/* DMA for multi-block transfers, and for ALL writes: the controller starts
+ * sending data right after the command response; fed by the CPU (FIFO) the
+ * FIFO is still empty then, the block goes out broken and the card answers
+ * with a data CRC error (rint 0x94). With DMA the data is ready before the
+ * command. Single-block reads (and 8/64 byte register reads) use the FIFO. */
+static int smhc_dma_ok(const uint8_t *buf, uint32_t bytes, int write)
 {
 	return (uintptr_t)buf >= DRAM_BASE && !((uintptr_t)buf & 3) &&
-	       bytes > SMHC_BLOCK_SIZE && bytes <= DES_NUM * DES_BUF_MAX;
+	       (bytes > SMHC_BLOCK_SIZE || (write && bytes == SMHC_BLOCK_SIZE)) &&
+	       bytes <= DES_NUM * DES_BUF_MAX;
 }
 
 static int smhc_wait_clear(volatile uint32_t *reg, uint32_t bits)
@@ -286,7 +309,7 @@ static int smhc_cmd(uint32_t idx, uint32_t arg, uint32_t rtype,
 					uint8_t *data, uint32_t blocks, uint32_t blk_sz, int write)
 {
 	uint32_t c = CMD_START | CMD_WAIT_PRE_OVER | idx;
-	int dma = data && smhc_dma_ok(data, blocks * blk_sz);
+	int dma = data && smhc_dma_ok(data, blocks * blk_sz, write);
 	int ret = SMHC_OK;
 
 	if (idx == 0)               c |= CMD_SEND_INIT_SEQ;
