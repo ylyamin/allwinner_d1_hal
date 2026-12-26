@@ -257,14 +257,49 @@ submodules:
 	@echo SUBMODULES
 	git submodule update --init
 
-# SD card: bootloader at 128 KB, application at sector 32800
+# SD card layout (512-byte sectors):
+#   0                MBR: one FAT32 partition, from 64 MB, 64 MB long
+#   256    (128 KB)  bootloader (eGON)
+#   32800            application
+#   131072 (64 MB)   FAT32 partition
+# make sd           image/<board>_sd_image.img: bootloader + application only
+#                   (< 64 MB, no MBR)
+# make sd-fat       image/<board>_sd_image_fat.img: MBR + bootloader +
+#                   application + a FAT32 file system with /hello.txt
+#                   (needs mkfs.fat: dosfstools, sfdisk, mcopy: mtools)
+# make sd-burn      _sd_image.img, sectors 1 .. 64 MB: bootloader + application;
+#                   the card's MBR (sector 0) and FAT32 partition are not touched
+# make sd-fat-burn  _sd_image_fat.img, whole: MBR, bootloader, application and
+#                   the FAT32 partition (card files are lost)
+SD_FAT_IMAGE     = $(SD_IMAGE:.img=_fat.img)
+SD_FAT_TMP       = $(BUILD_DIR)/sd_fat.img
+
 $(SD_IMAGE): all boot
 	@echo SD $(SD_IMAGE)
 	$(CMD_PREFIX)mkdir -p $(dir $(SD_IMAGE))
-	$(CMD_PREFIX)dd if=$(BOOT_EGON) of=$(SD_IMAGE) bs=8192 seek=16
-	$(CMD_PREFIX)dd if=$(BUILD_DIR)/$(TARGET_NAME).bin of=$(SD_IMAGE) bs=512 seek=32800
+	$(CMD_PREFIX)rm -f $(SD_IMAGE)
+	$(CMD_PREFIX)dd if=$(BOOT_EGON) of=$(SD_IMAGE) bs=8192 seek=16 conv=notrunc
+	$(CMD_PREFIX)dd if=$(BUILD_DIR)/$(TARGET_NAME).bin of=$(SD_IMAGE) bs=512 seek=32800 conv=notrunc
 
 sd: $(SD_IMAGE)
+
+# FAT32 file system into the image first, then the MBR (sfdisk checks
+# that the partition fits in the image).
+# mkfs.fat: 65536 KB = 64 MB, 1 sector (512 B) per cluster (FAT32 needs
+# 65525+ clusters: 64 MB gives ~129000), 131072 hidden sectors = the
+# partition start. sfdisk: start 131072 (64 MB), 131072 sectors (64 MB),
+# type c = FAT32 LBA. Small partition: sd-fat-burn writes only 128 MB.
+# Test file for "ls": /hello.txt (mcopy: mtools)
+# Own file image/<board>_sd_image_fat.img: starts as a copy of the sd image
+sd-fat: $(SD_IMAGE)
+	@echo SD FAT32 64 MB at 64 MB: $(SD_FAT_IMAGE)
+	$(CMD_PREFIX)cp $(SD_IMAGE) $(SD_FAT_IMAGE)
+	$(CMD_PREFIX)rm -f $(SD_FAT_TMP)
+	$(CMD_PREFIX)mkfs.fat -F 32 -s 1 -h 131072 -n AWH_SD -C $(SD_FAT_TMP) 65536 > /dev/null
+	$(CMD_PREFIX)echo "Hello from the Allwinner D1 HAL SD card" > $(BUILD_DIR)/hello.txt
+	$(CMD_PREFIX)mcopy -i $(SD_FAT_TMP) $(BUILD_DIR)/hello.txt ::/hello.txt
+	$(CMD_PREFIX)dd if=$(SD_FAT_TMP) of=$(SD_FAT_IMAGE) bs=1M seek=64 conv=notrunc
+	$(CMD_PREFIX)printf 'label: dos\nstart=131072, size=131072, type=c\n' | sfdisk -q $(SD_FAT_IMAGE)
 
 # SD images for all boards: image/<board>_sd_image.img
 PLATFORMS = DEVTERM:MIPI UCONSOLE:MIPI SIPEED:RGB
@@ -279,15 +314,21 @@ platforms:
 	done
 	$(CMD_PREFIX)$(MAKE) --no-print-directory clean
 
+# sector 1 .. 1 MB in 512-byte blocks (sector 0 skipped), then 1 MB .. 64 MB
 sd-burn:
-	@echo SD BURN $(SD_IMAGE)
-	$(CMD_PREFIX)sudo dd if=$(SD_IMAGE) of=$(SD_MOUNT)
+	@echo SD BURN $(SD_IMAGE): sector 1 .. 64 MB to $(SD_MOUNT), MBR kept
+	$(CMD_PREFIX)sudo dd if=$(SD_IMAGE) of=$(SD_MOUNT) bs=512 skip=1 seek=1 count=2047 conv=fsync
+	$(CMD_PREFIX)sudo dd if=$(SD_IMAGE) of=$(SD_MOUNT) bs=1M skip=1 seek=1 count=63 conv=fsync status=progress
+
+sd-fat-burn:
+	@echo SD FAT BURN $(SD_FAT_IMAGE): whole image to $(SD_MOUNT)
+	$(CMD_PREFIX)sudo dd if=$(SD_FAT_IMAGE) of=$(SD_MOUNT) bs=1M conv=fsync status=progress
 
 sd-clean:
-	@echo REMOVE $(SD_IMAGE)
-	$(CMD_PREFIX)rm -rf $(SD_IMAGE)
+	@echo REMOVE $(SD_IMAGE) $(SD_FAT_IMAGE)
+	$(CMD_PREFIX)rm -rf $(SD_IMAGE) $(SD_FAT_IMAGE)
 
 -include $(DEPS)
 -include $(BOOT_DEPS)
 
-.PHONY: all clean boot
+.PHONY: all clean boot sd sd-fat sd-burn sd-fat-burn

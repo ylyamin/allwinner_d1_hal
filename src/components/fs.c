@@ -116,3 +116,35 @@ void cmd_ls(void)
 		small_printf("ls: %s\n", fat_get_error(err));
 	small_printf("%u dirs, %u files, %u bytes\n", dirs, files, (unsigned)bytes);
 }
+
+/* "cat file": print a text file, 128 bytes at a time */
+void cmd_cat(void)
+{
+	char path[128], buf[129];
+	File file;
+	int err, n;
+
+	if (!*cmd_args) {
+		small_printf("usage: cat <file>\n");
+		return;
+	}
+	if (fs_mount())
+		return;
+
+	make_path(path, sizeof(path), cmd_args);
+	err = fat_file_open(&file, path, FAT_READ);
+	if (err) {
+		/* the library says DENIED for "not found" when opening without FAT_CREATE */
+		small_printf("cat: %s: %s\n", path,
+		             (err == FAT_ERR_EOF || err == FAT_ERR_DENIED) ? "no such file" : fat_get_error(err));
+		return;
+	}
+
+	while ((err = fat_file_read(&file, buf, sizeof(buf) - 1, &n)) == FAT_ERR_NONE && n > 0) {
+		buf[n] = 0;                     /* text: stops at a 0 byte */
+		small_printf("%s", buf);
+	}
+	if (err)
+		small_printf("\ncat: %s\n", fat_get_error(err));
+	fat_file_close(&file);              /* updates the access date */
+}

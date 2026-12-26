@@ -12,7 +12,7 @@ Register-level C library, no libc, no dependencies: a small, readable base for y
 - Framebuffer terminal with console commands
 - USB host: keyboard, mouse (EHCI USB2.0/OHCI USB 1.1)
 - Audio codec with DMA, Doom sound and music
-- SD card support
+- SD card, FAT32 support
 - DMA, D-cache, timers, thermal sensor
 - UART, GPIO, PWM, SPI, I2C, AXP228 PMIC
 - Own lightweight bootloader and scheduler
@@ -35,7 +35,7 @@ Console on UART: 115200 8N1, `sudo screen /dev/ttyUSB0 115200`, type `help`.
 ### Environment
 1. Ubuntu 22.04 x64:
 ```sh
-sudo apt install git wget unzip make gcc libc6-dev pkg-config libusb-1.0-0-dev screen
+sudo apt install git wget unzip make gcc libc6-dev pkg-config libusb-1.0-0-dev screen fdisk dosfstools mtools
 ```
 2. Windows with Ubuntu in a virtual machine and the repository in a shared folder:
 ```sh
@@ -112,7 +112,7 @@ src/
 Datasheets, manuals: [documentation/documentation.md](documentation/documentation.md)
 
 ## TODO
-- FreeRTOS, FAT32, Wi-Fi
+- FreeRTOS, Wi-Fi
 - Library `*.a` and external applications
 
 ## Articles

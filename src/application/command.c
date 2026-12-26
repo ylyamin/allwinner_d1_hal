@@ -45,6 +45,7 @@ commands_t commands[] = {
 #endif
 #ifdef CONFIG_USE_FAT32
     {.cmd = "ls",       .hlp = "list folder: ls [path]", .func = cmd_ls, },
+    {.cmd = "cat",      .hlp = "print file: cat <file>", .func = cmd_cat, },
 #endif
 #ifdef CONFIG_USE_SCHEDULER
     {.cmd = "ps",       .hlp = "task list", .func = scheduler_ps, },

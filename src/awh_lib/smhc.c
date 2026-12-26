@@ -107,6 +107,7 @@ static uint32_t card_rca;
 static uint32_t card_sectors;
 static uint32_t card_freq;
 static uint32_t resp[4];
+static uint32_t err_rint, err_status;  /* RINTSTS / STATUS at the last failed command */
 static uint8_t  buf64[64] __attribute__((aligned(4)));
 
 static void smhc_reset(void)
@@ -327,6 +328,8 @@ static int smhc_cmd(uint32_t idx, uint32_t arg, uint32_t rtype,
 	}
 
 	if (ret != SMHC_OK) {
+		err_rint = SMHC0->SMHC_RINTSTS;     /* which error, before the reset clears it */
+		err_status = SMHC0->SMHC_STATUS;
 		smhc_reset();
 		smhc_clock_update();
 		return SMHC_ERR;
@@ -390,7 +393,7 @@ int smhc_init(void)
 	gpio_init(smhc_gpio, ARRAY_SIZE(smhc_gpio));
 
 	if (!smhc_card_present())
-		LOG_W("smhc: card detect pin says no card, trying anyway");
+		LOG_D("smhc: card detect pin says no card, trying anyway");
 
 	smhc_reset();
 	SMHC0->SMHC_TMOUT = 0xffffff40;
@@ -457,12 +460,18 @@ static int smhc_xfer_part(uint32_t sect, uint32_t blocks, uint8_t *buf, int writ
 
 	for (int i = 0; i < XFER_TRIES && ret != SMHC_OK; i++) {
 		if (i) {
-			LOG_W("smhc: CMD%u error at %u Hz, retry %d", idx, card_freq, i);
+			/* rint bits: 1 resp err, 6 resp crc, 7 data crc, 8 resp timeout,
+			 * 9 data timeout, 13 start bit, 15 end bit (write: no crc status) */
+			LOG_W("smhc: CMD%u error at %u Hz (rint 0x%x status 0x%x), retry %d",
+			      idx, card_freq, err_rint, err_status, i);
 			if (card_freq > 25000000)
 				smhc_clock_set(25000000);
 		}
 		ret = smhc_cmd(idx, addr, rt, buf, blocks, SMHC_BLOCK_SIZE, write);
 	}
+	if (ret != SMHC_OK)
+		LOG_E("smhc: CMD%u sector %u failed (rint 0x%x status 0x%x)",
+		      idx, sect, err_rint, err_status);
 	return ret;
 }
 
