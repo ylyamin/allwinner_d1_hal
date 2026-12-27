@@ -14,3 +14,7 @@
 	path = src/external/render
 	url = https://github.com/ylyamin/render
 	branch = main
+[submodule "src/external/xv6-riscv"]
+	path = src/external/xv6-riscv
+	url = https://github.com/ylyamin/xv6-riscv
+	branch = riscv
