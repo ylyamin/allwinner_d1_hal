@@ -38,6 +38,7 @@ $(XV6_BUILD)/kernel/kernel.bin: FORCE
 	$(CMD_PREFIX)mkdir -p $(XV6_BUILD)
 	$(CMD_PREFIX)cp -rup $(XV6_DIR)/kernel $(XV6_DIR)/user $(XV6_DIR)/mkfs $(XV6_DIR)/Makefile $(XV6_DIR)/README $(XV6_BUILD)/
 	$(CMD_PREFIX)MAKEFLAGS= $(MAKE) -s -C $(XV6_BUILD) PLATFORM=d1 TOOLPREFIX=$(CROSS_COMPILE) kernel/kernel.bin
+SRC-$(CONFIG_USE_NES) +=	$(SRC_DIR)/application/nes/nes_task.c
 SRC-$(CONFIG_USE_WALLPAPER) +=	$(SRC_DIR)/application/wallpaper/wallpaper.c
 SRC-$(CONFIG_USE_WALLPAPER) +=	$(SRC_DIR)/application/wallpaper/wallpaper.S
 # .incbin is invisible to -MMD: rebuild when the picture changes
@@ -48,5 +49,6 @@ INC +=	$(SRC_DIR)/application/doom/
 INC +=	$(SRC_DIR)/application/wallpaper/
 INC +=	$(SRC_DIR)/application/render/
 INC +=	$(SRC_DIR)/application/xv6/
+INC +=	$(SRC_DIR)/application/nes/
 INC +=	$(SRC_DIR)/application
 

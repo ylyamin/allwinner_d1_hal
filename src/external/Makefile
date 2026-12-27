@@ -83,6 +83,11 @@ SRC-$(CONFIG_USE_RENDER) +=	$(RENDER_CORE_SRC)
 INC +=	$(RENDER_CORE_INC)
 $(BUILD_DIR)/$(RENDER_DIR)/%: CFLAGS += $(RENDER_CORE_CFLAGS)
 
+# NES emulator (submodule picnes): core only, the D1 side in application/nes.
+# -O2: the emulator is too slow without optimization
+SRC-$(CONFIG_USE_NES) +=	$(SRC_DIR)/external/picnes/PICnes.c
+$(BUILD_DIR)/$(SRC_DIR)/external/picnes/%: CFLAGS += -DPICNES_PORT -O2
+
 SRC +=	$(SRC_DIR)/external/tinyprintf/tinyprintf.c
 
 # tlsf.c is compiled via tlsf_port.c (no libc / libgcc)

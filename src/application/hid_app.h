@@ -52,6 +52,8 @@ typedef union {
       } bit;
 } joystick_out_t;
 
+bool hid_key_held(uint8_t keycode);    /* HID_KEY_* held now (last report) */
+
 
 #define HID_KEYCODE_TO_ASCII_EXT  \
     {0     , 0      }, /* 0x00 */ \

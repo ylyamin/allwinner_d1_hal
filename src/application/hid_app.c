@@ -151,8 +151,19 @@ static inline bool find_key_in_report(hid_keyboard_report_t const *report, uint8
   return false;
 }
 
+/* Last keyboard report: the keys held now. For games (NES buttons): the
+ * keyboard fifo gets only presses, no releases */
+static hid_keyboard_report_t held_report;
+
+bool hid_key_held(uint8_t keycode)
+{
+  return keycode && find_key_in_report(&held_report, keycode);
+}
+
 static void process_kbd_report(hid_keyboard_report_t const *report)
 {
+  held_report = *report;
+
   static hid_keyboard_report_t prev_report = { 0, 0, {0} }; // previous report to check key released
 
   //------------- example code ignore control (non-printable) key affects -------------//

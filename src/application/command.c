@@ -28,6 +28,9 @@
 #ifdef CONFIG_USE_XV6
 #include <xv6_task.h>
 #endif
+#ifdef CONFIG_USE_NES
+#include <nes_task.h>
+#endif
 
 void cmd_help(void);
 extern void logo(void);
@@ -43,6 +46,9 @@ commands_t commands[] = {
 #endif
 #ifdef CONFIG_USE_RENDER
     {.cmd = "render",   .hlp = "3D renderer, any key quits", .func = render_task_run, },
+#endif
+#ifdef CONFIG_USE_NES
+    {.cmd = "nes",      .hlp = "NES game: nes <file.nes>, Esc quits", .func = nes_run, },
 #endif
 #ifdef CONFIG_USE_XV6
     {.cmd = "xv6",      .hlp = "start xv6 (no way back, reset)", .func = xv6_run, },
