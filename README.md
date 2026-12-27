@@ -16,7 +16,7 @@ Register-level C library, no libc, no dependencies: a small, readable base for y
 - DMA, D-cache, timers, thermal sensor
 - UART, GPIO, PWM, SPI, I2C, AXP228 PMIC
 - Own lightweight bootloader and scheduler
-- [xv6 Unix OS](https://github.com/mit-pdos/xv6-riscv)
+- xv6 with uart [Unix v6 MIT OS](https://github.com/mit-pdos/xv6-riscv)
 
 ## Tested hardware
 - [ClockworkPi DevTerm R-01](https://www.clockworkpi.com/home-devterm)
