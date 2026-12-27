@@ -43,11 +43,33 @@ extern unsigned char *cart_rom;
 extern unsigned short screen_buffer[NES_W * NES_H];
 extern unsigned char sys_ram[8192], cart_ram[32768], ext_ram[32768];
 extern unsigned char nes_ready_to_draw;
-extern unsigned long nes_init_flag, nes_reset_flag;
 extern unsigned long ctl_value_1, ctl_value_2;
 extern unsigned long cpu_reg_pc, cpu_reg_a, cpu_reg_x, cpu_reg_y;
 void nes_init(void);
 void nes_loop(void);
+
+/* All core variables (PICnes.c .data and .bss), placed together by
+ * link_app.ld: the core has no power-on reset, so for every game .data
+ * gets its start values back (copy taken before the first game) and .bss
+ * is zeroed. Else the 2nd game starts with CPU/PPU/APU/mapper state of the 1st */
+extern char __picnes_data_start[], __picnes_data_end[];
+extern char __picnes_bss_start[], __picnes_bss_end[];
+static char *core_data;             /* start values of the core's .data */
+
+static int nes_core_reset(void)
+{
+	size_t n = __picnes_data_end - __picnes_data_start;
+
+	if (!core_data) {
+		core_data = malloc(n ? n : 1);
+		if (!core_data)
+			return 0;
+		memcpy(core_data, __picnes_data_start, n);
+	}
+	memcpy(__picnes_data_start, core_data, n);
+	memset(__picnes_bss_start, 0, __picnes_bss_end - __picnes_bss_start);
+	return 1;
+}
 
 /* NES controller bits in ctl_value_1 */
 #define BTN_A       0x01
@@ -103,15 +125,29 @@ static void display_unlock(void)
 static int16_t snd_ring[SND_RING];
 static volatile uint32_t snd_wr, snd_rd;
 static uint32_t snd_frac;
+static int32_t snd_lp1, snd_lp2, snd_dc;    /* filter states */
 #endif
 
+/*
+ * Core: one sample (0..~42, the mixer output) at ~61542 Hz.
+ * Filters like the analog part of a real NES, without them the square
+ * waves sound sharp:
+ *   - low-pass, 2 x one pole a = 1/2: y += (x - y) / 2 (~4.5 kHz together)
+ *   - high-pass, removes the DC (samples are all positive): dc follows
+ *     the signal slowly (a = 1/128, ~75 Hz), out = signal - dc
+ */
 void nes_audio_insert(unsigned char sample)
 {
 #ifdef CONFIG_USE_AUDIO
+	int32_t x = (int32_t)sample << 8;
+
+	snd_lp1 += (x - snd_lp1) >> 1;
+	snd_lp2 += (snd_lp1 - snd_lp2) >> 1;
+	snd_dc  += (snd_lp2 - snd_dc) >> 7;
+
 	if (snd_wr - snd_rd >= SND_RING)
 		return;
-	/* the desktop version plays sample + 0x80 as unsigned 8 bit */
-	snd_ring[snd_wr & (SND_RING - 1)] = (int16_t)((int8_t)sample * 256);
+	snd_ring[snd_wr & (SND_RING - 1)] = (int16_t)(snd_lp2 - snd_dc);
 	__asm__ volatile("" ::: "memory");  /* sample in the ring before wr */
 	snd_wr++;
 #else
@@ -309,7 +345,7 @@ int nes_start(const char *name)
 		return 0;
 	}
 
-	if (!nes_frame_alloc()) {
+	if (!nes_frame_alloc() || !nes_core_reset()) {
 		small_printf("nes: out of memory\n");
 		nes_frame_free();
 		free(rom);
@@ -326,10 +362,7 @@ int nes_start(const char *name)
 		cart_ram[i] = (unsigned char)(r >> 8);
 		ext_ram[i] = (unsigned char)(r >> 16);
 	}
-	memset(screen_buffer, 0, sizeof(screen_buffer));
 	cart_rom = rom;
-	nes_init_flag = 0;
-	nes_reset_flag = 0;
 	nes_init();
 
 	small_printf("nes: %s, mapper %u, %u KB PRG, %u KB CHR, Esc quits\n", name,
@@ -339,6 +372,7 @@ int nes_start(const char *name)
 	quit = 0;
 #ifdef CONFIG_USE_AUDIO
 	snd_wr = snd_rd = snd_frac = 0;
+	snd_lp1 = snd_lp2 = snd_dc = 0;
 	audio_start(nes_sound_fill);
 #endif
 	running = 1;

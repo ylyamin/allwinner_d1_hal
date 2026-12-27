@@ -26,6 +26,10 @@ SECTIONS
 
 	.data : ALIGN(64)
 	{
+		/* NES emulator state together: nes_task.c resets it for every game */
+		__picnes_data_start = .;
+		*PICnes.c.o(.data .data.* .sdata .sdata.*)
+		__picnes_data_end = .;
 		*(.data .data.* .sdata .sdata.*)
 	} > RAM
 
@@ -34,6 +38,9 @@ SECTIONS
 	.bss (NOLOAD) : ALIGN(64)
 	{
 		__bss_start__ = .;
+		__picnes_bss_start = .;
+		*PICnes.c.o(.bss .bss.* .sbss .sbss.*)
+		__picnes_bss_end = .;
 		*(.bss .bss.* .sbss .sbss.*)
 		*(COMMON)
 		. = ALIGN(8);
