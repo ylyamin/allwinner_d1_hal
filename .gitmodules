@@ -18,3 +18,7 @@
 	path = src/external/xv6-riscv
 	url = https://github.com/ylyamin/xv6-riscv
 	branch = riscv
+[submodule "src/external/picnes"]
+	path = src/external/picnes
+	url = https://github.com/ylyamin/PICnes
+	branch = main
