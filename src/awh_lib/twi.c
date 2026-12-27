@@ -52,13 +52,15 @@ static void twi_set_clock(TWI_TypeDef *twi, uint32_t freq)
 	twi->TWI_CCR = (best_m << 3) | best_n;
 }
 
+/* When the time is up, look once more: this code may have been paused
+ * (preempted by another task, a long interrupt) while the bus finished */
 static int twi_wait(TWI_TypeDef *twi, uint32_t mask, uint32_t val)
 {
 	unsigned long t = get_time_us();
 
 	while ((twi->TWI_CNTR & mask) != val)
 		if (get_time_us() - t > TIMEOUT_US)
-			return -1;
+			return ((twi->TWI_CNTR & mask) == val) ? 0 : -1;
 	return 0;
 }
 

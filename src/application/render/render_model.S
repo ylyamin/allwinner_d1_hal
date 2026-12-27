@@ -1,9 +1,9 @@
-/* Built-in model for "render" (used when there is no /sd/VideoShip.obj) */
+/* Built-in model for "render" (used when there is no /sd/f22.obj) */
 	.section .rodata.render_model, "a"
 	.balign 8
 	.global render_model
 render_model:
-	.incbin "src/external/render/models/VideoShip.obj"
+	.incbin "src/external/render/models/f22.obj"
 render_model_end:
 
 	.balign 4

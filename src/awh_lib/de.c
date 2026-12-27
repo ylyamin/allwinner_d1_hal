@@ -254,9 +254,22 @@ static void de_scaler_set(uint32_t src_w, uint32_t src_h, uint32_t dst_w, uint32
 }
 
 /*
- * Layers: 0 video channel layer 0, 2 video channel layer 1,
- *         1 UI channel layer 0 (global alpha, scaled to pipe 1)
+ * Layers: 0 main: video channel layer 0
+ *         1 statusbar: video channel layer 1
+ *         2 doom: UI channel layer 0 (global alpha, scaled to pipe 1)
+ *         3 renderer: video channel layer 2, over the console, not scaled,
+ *           off at start (the D1 mixer has one UI channel only)
  */
+/* Video channel layer from layers.layer[i] */
+static void de_video_layer_set(int ch_layer, int i, uint32_t enable)
+{
+	DE_MUX_OVL_V->LAYER[ch_layer].ATTCTL = enable | LAY_FBFMT(layers.layer[i].fmt) | LAY_VIDEO_UI_SEL;
+	DE_MUX_OVL_V->LAYER[ch_layer].MBSIZE = SIZE(layers.layer[i].w, layers.layer[i].h);
+	DE_MUX_OVL_V->LAYER[ch_layer].COOR = COORD(layers.layer[i].offset_w, layers.layer[i].offset_h);
+	DE_MUX_OVL_V->LAYER[ch_layer].PITCH0 = fmt_to_pitch(layers.layer[i].fmt) * layers.layer[i].w;
+	DE_MUX_OVL_V->LAYER[ch_layer].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[i].fb;
+}
+
 /* Layer registers from de_config() layers, framebuffers from layer[].fb */
 void de_layer_set(void)
 {
@@ -266,14 +279,10 @@ void de_layer_set(void)
 	LOG_D("de: set layer, fmt = %d", layers.layer[0].fmt);
 	uint32_t bpp = fmt_to_pitch(layers.layer[0].fmt);
 
-	/* layer 0 main, 1 statusbar: video channel */
-	for (int i = 0; i < 2; i++) {
-		DE_MUX_OVL_V->LAYER[i].ATTCTL = LAY_EN | LAY_FBFMT(layers.layer[i].fmt) | LAY_VIDEO_UI_SEL;
-		DE_MUX_OVL_V->LAYER[i].MBSIZE = SIZE(layers.layer[i].w, layers.layer[i].h);
-		DE_MUX_OVL_V->LAYER[i].COOR = COORD(layers.layer[i].offset_w, layers.layer[i].offset_h);
-		DE_MUX_OVL_V->LAYER[i].PITCH0 = bpp * layers.layer[i].w;
-		DE_MUX_OVL_V->LAYER[i].TOP_LADD0 = (uint32_t)(uintptr_t)layers.layer[i].fb;
-	}
+	/* video channel: layer 0 main, 1 statusbar, 3 renderer (off) */
+	de_video_layer_set(0, 0, LAY_EN);
+	de_video_layer_set(1, 1, LAY_EN);
+	de_video_layer_set(2, 3, 0);
 	DE_MUX_OVL_V->SIZE = SIZE(layers.layer[0].w, layers.layer[0].h);
 
 	/* layer 2 doom: UI channel, scaled to pipe 1 */
@@ -302,7 +311,7 @@ uint32_t de_layer_get_w(void)
 }
 
 /* New framebuffer addresses (NULL: keep), shown after de_commit() at next vsync */
-void de_layer_addr(void *fb0, void *fb1, void *fb2)
+void de_layer_addr(void *fb0, void *fb1, void *fb2, void *fb3)
 {
 	if (fb0)
 		DE_MUX_OVL_V->LAYER[0].TOP_LADD0 = (uint32_t)(uintptr_t)(layers.layer[0].fb = fb0);
@@ -310,4 +319,12 @@ void de_layer_addr(void *fb0, void *fb1, void *fb2)
 		DE_MUX_OVL_V->LAYER[1].TOP_LADD0 = (uint32_t)(uintptr_t)(layers.layer[1].fb = fb1);
 	if (fb2)
 		DE_MUX_OVL_UI1->LAYER[0].TOP_LADD = (uint32_t)(uintptr_t)(layers.layer[2].fb = fb2);
+	if (fb3)
+		DE_MUX_OVL_V->LAYER[2].TOP_LADD0 = (uint32_t)(uintptr_t)(layers.layer[3].fb = fb3);
+}
+
+/* Renderer layer on/off, applied at de_commit() */
+void de_layer3_show(uint8_t enable)
+{
+	de_video_layer_set(2, 3, enable ? LAY_EN : 0);
 }

@@ -33,7 +33,7 @@ struct layer_t {
 	void *fb;
 	uint32_t fmt;
 	uint8_t  alpha;
-	} layer[3];
+	} layer[4];     /* main, statusbar, doom, renderer */
 };
 
 void de_config(struct layer_t new_layers, struct blender_t new_blender);
@@ -46,7 +46,8 @@ uint32_t fmt_to_pitch(uint8_t fmt);
 void de_layer_set(void);
 uint32_t de_layer_get_h(void);
 uint32_t de_layer_get_w(void);
-void de_layer_addr(void *fb0, void *fb1, void *fb2);  /* main, statusbar, doom; NULL: keep */
-void de_pipe(uint8_t pipe_0_enable, uint8_t pipe_1_enable);
+void de_layer_addr(void *fb0, void *fb1, void *fb2, void *fb3);  /* main, statusbar, doom, renderer; NULL: keep */
+void de_pipe(uint8_t pipe_0_enable, uint8_t pipe_1_enable);     /* pipe 1: doom layer */
+void de_layer3_show(uint8_t enable);                            /* renderer layer, off at start */
 
 #endif /* DE_H_ */

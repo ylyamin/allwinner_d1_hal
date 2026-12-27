@@ -20,7 +20,8 @@ static int changed0, changed1;
 uint8_t *framebuffer0[2];   /* main (console) */
 uint8_t *framebuffer1[2];   /* statusbar */
 uint8_t *framebuffer2[2];   /* doom */
-static int back0 = 1, back1 = 1, back2 = 1;   /* back buffer index */
+uint8_t *framebuffer3[2];   /* renderer */
+static int back0 = 1, back1 = 1, back2 = 1, back3 = 1;   /* back buffer index */
 
 /* Background picture under framebuffer0/1 (e.g. wallpaper), landscape at
  * framebuffer0 source size, NULL = none; compose buffers: source over background */
@@ -35,19 +36,26 @@ static void framebuffer1_draw(void *dst);
 static struct g2d_rot_t g2d_rot_config_framebuffer0;
 static struct g2d_rot_t g2d_rot_config_framebuffer1;
 static struct g2d_rot_t g2d_rot_config_framebuffer2;
+static struct g2d_rot_t g2d_rot_config_framebuffer3;
 
 /* framebuffer0: panel size; framebuffer1: FRAMEBUFFER1_W x panel height;
- * framebuffer2: fixed, scaled up by DE */
+ * framebuffer2: fixed, scaled up by DE; framebuffer3: left of the status
+ * bar, FRAMEBUFFER3_H long (centered), not scaled */
 #define FRAMEBUFFER1_W  20       /* status bar width (rotated) */
 #define FRAMEBUFFER2_W  200      /* Doom 320x200 rotated */
 #define FRAMEBUFFER2_H  320
+#define FRAMEBUFFER3_H  1000     /* renderer length (rotated), at most the panel's */
+
+/* framebuffer3 rotated size: width left of the status bar x length */
+static uint32_t layer3_w(void) { return LCD_get_param().lcd_scale_w - FRAMEBUFFER1_W; }
+static uint32_t layer3_h(void) { return MIN((uint32_t)FRAMEBUFFER3_H, LCD_get_param().lcd_scale_h); }
 
 #define BG_COLOR_1 0xff00004f
 #define BG_COLOR_2 0xff004f00
 #define LINE_COLOR_1 0xff4f4f4f
 
-/* Buffers, DE blender and layers, G2D rotation of framebuffer0..2
- * (console, status bar, Doom) */
+/* Buffers, DE blender and layers, G2D rotation of framebuffer0..3
+ * (console, status bar, Doom, renderer) */
 void display_configure(void)
 {
 	timing_t timing = LCD_get_param();
@@ -91,6 +99,7 @@ void display_configure(void)
         framebuffer0[i] = aligned_alloc(16, timing.lcd_scale_w * timing.lcd_scale_h * 4);
         framebuffer1[i] = aligned_alloc(16, timing.lcd_scale_h * FRAMEBUFFER1_W * 4);
         framebuffer2[i] = aligned_alloc(16, FRAMEBUFFER2_W * FRAMEBUFFER2_H * 4);
+        framebuffer3[i] = aligned_alloc(16, layer3_w() * layer3_h() * 4);
     }
 
 	struct layer_t layers = {
@@ -122,6 +131,15 @@ void display_configure(void)
 				.fmt = LAY_FBFMT_ARGB_8888,
 				.alpha = 0xff,
 			},
+			{ //renderer screen
+				.fb = framebuffer3[0],
+				.w = layer3_w(), //460
+				.h = layer3_h(), //1000
+				.offset_w = 0,
+				.offset_h = (timing.lcd_scale_h - layer3_h()) / 2, //140
+				.fmt = LAY_FBFMT_ARGB_8888,
+				.alpha = 0xff,
+			},
 		}
 	};
 
@@ -150,6 +168,14 @@ void display_configure(void)
     g2d_rot_config_framebuffer2.dst_h = FRAMEBUFFER2_H;
     g2d_rot_config_framebuffer2.rot_angle = CW_90;
     g2d_rot_config_framebuffer2.fmt = LAY_FBFMT_ARGB_8888;
+
+    g2d_rot_config_framebuffer3.dst_fb = framebuffer3[0];
+    g2d_rot_config_framebuffer3.src_w = layer3_h();//1000
+    g2d_rot_config_framebuffer3.src_h = layer3_w();//460
+    g2d_rot_config_framebuffer3.dst_w = layer3_w();//460
+    g2d_rot_config_framebuffer3.dst_h = layer3_h();//1000
+    g2d_rot_config_framebuffer3.rot_angle = CW_90;
+    g2d_rot_config_framebuffer3.fmt = LAY_FBFMT_ARGB_8888;
 }
 
 /* Source buffers (landscape, before rotation), NULL: keep. Non-NULL also means
@@ -289,7 +315,7 @@ void display_exec(void)
 		back1 = !back1;
 	}
 
-	de_layer_addr(fb0, fb1, NULL);
+	de_layer_addr(fb0, fb1, NULL, NULL);
 	de_commit();
 }
 
@@ -305,9 +331,43 @@ void display_force_frame(void)
 	g2d_rotate(&g2d_rot_config_framebuffer2);
 	g2d_wait();
 
-	de_layer_addr(NULL, NULL, framebuffer2[back2]);
+	de_layer_addr(NULL, NULL, framebuffer2[back2], NULL);
 	de_commit();
 	back2 = !back2;
+}
+
+/* Renderer layer source size (landscape, before rotation), e.g. DevTerm 1000x460 */
+void display_layer3_size(uint32_t *w, uint32_t *h)
+{
+	*w = layer3_h();    /* landscape: rotated length is the width */
+	*h = layer3_w();
+}
+
+/* Renderer frame (src: display_layer3_size) to its back buffer, layer on,
+ * shown at next vsync */
+void display_layer3_frame(void *src)
+{
+	if (de_commit_wait())
+		LOG_E("de: commit timeout");
+
+	g2d_rot_config_framebuffer3.src_fb = src;
+	g2d_rot_config_framebuffer3.dst_fb = framebuffer3[back3];
+	g2d_rotate(&g2d_rot_config_framebuffer3);
+	g2d_wait();
+
+	de_layer_addr(NULL, NULL, NULL, framebuffer3[back3]);
+	de_layer3_show(1);
+	de_commit();
+	back3 = !back3;
+}
+
+/* Renderer layer off, console visible again */
+void display_layer3_off(void)
+{
+	if (de_commit_wait())
+		LOG_E("de: commit timeout");
+	de_layer3_show(0);
+	de_commit();
 }
 
 /* Whole w x h buffer to one colour by G2D */

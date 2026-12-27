@@ -3,17 +3,17 @@
  * File: render_task.c
  * Author: ylyamin
  * D1 backend of the 3D renderer (src/external/render, portable core):
- *   - model: /sd/VideoShip.obj (with CONFIG_USE_FAT32 and a card), else the
+ *   - model: /sd/f22.obj (with CONFIG_USE_FAT32 and a card), else the
  *     copy built into the image (render_model.S); given to the core as text
- *   - frames: the core draws 320x200 ARGB into a buffer on the CPU; it is
- *     shown on display layer 2 (the Doom layer: G2D rotates, DE scales up)
+ *   - frames: the core draws ARGB into a buffer on the CPU, at the native
+ *     size of the screen area left of the status bar, 1000 long (DevTerm 1000x460);
+ *     shown on display layer 3 (own layer over the console, not scaled)
  *   - any key stops it
  */
 #include <platform.h>
 #include <log.h>
 #include <stdlib.h>
 #include <ccu.h>
-#include <de.h>
 #include <fifo.h>
 #include <display_task.h>
 #include <console_task.h>
@@ -27,11 +27,10 @@
 #include <scheduler.h>
 #endif
 
-#define RENDER_MODEL    "VideoShip.obj"     /* under /sd */
-#define RENDER_W        320                 /* size of display layer 2 (Doom) */
-#define RENDER_H        200
+#define RENDER_MODEL    "f22.obj"           /* under /sd */
 
 static uint32_t *frame;
+static uint32_t frame_w, frame_h;
 static int running;
 
 /* G2D and the display engine are shared with the display task */
@@ -52,7 +51,7 @@ static void display_unlock(void)
 static void render_task_stop(void)
 {
 	display_lock();
-	de_pipe(1, 0);                  /* layer 2 off, console visible again */
+	display_layer3_off();           /* console visible again */
 	display_unlock();
 
 	render_quit();
@@ -84,28 +83,27 @@ int render_task_start(void)
 	}
 #endif
 
-	int ok = render_init(obj, length, RENDER_W, RENDER_H);
+	display_layer3_size(&frame_w, &frame_h);
+
+	int ok = render_init(obj, length, (int)frame_w, (int)frame_h);
 	free(file);
 	if (!ok) {
 		small_printf("render: no triangles in %s (or out of memory)\n", source);
 		return 0;
 	}
 
-	frame = aligned_alloc(64, sizeof(*frame) * RENDER_W * RENDER_H);
+	frame = aligned_alloc(64, sizeof(*frame) * frame_w * frame_h);
 	if (!frame) {
 		small_printf("render: out of memory\n");
 		render_quit();
 		return 0;
 	}
-	small_printf("render: %s, %d triangles, any key quits\n", source, render_triangles());
+
+	small_printf("render: %s, %d triangles, %ux%u, any key quits\n",
+	             source, render_triangles(), (unsigned)frame_w, (unsigned)frame_h);
 
 	while (!fifo_empty(&keyboard_fifo))     /* old keys must not stop it at once */
 		keyboard_read();
-
-	display_lock();
-	display_set_framebuffer(NULL, NULL, frame);
-	de_pipe(1, 1);                  /* layer 2 on */
-	display_unlock();
 
 	running = 1;
 	return 1;
@@ -123,12 +121,12 @@ int render_task_exec(void)
 	}
 
 	/* CPU: draw the frame (no lock needed: own buffer) */
-	framebuffer_t fb = { frame, RENDER_W, RENDER_H, RENDER_W };
+	framebuffer_t fb = { frame, (int)frame_w, (int)frame_h, (int)frame_w };
 	render_frame(&fb, (uint32_t)get_time_ms());
 
-	/* G2D rotates it into the layer, shown at the next vsync */
+	/* G2D rotates it into layer 3, shown at the next vsync */
 	display_lock();
-	display_force_frame();
+	display_layer3_frame(frame);
 	display_unlock();
 	return 1;
 }
