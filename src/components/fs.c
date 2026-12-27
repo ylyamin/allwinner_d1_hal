@@ -2,6 +2,7 @@
  * fs.c - FAT32 on the SD card: mount and the "ls" console command
  */
 #include <platform.h>
+#include <stdlib.h>
 #include <string.h>
 #include <log.h>
 #include <smhc.h>
@@ -115,6 +116,42 @@ void cmd_ls(void)
 	if (err != FAT_ERR_EOF)
 		small_printf("ls: %s\n", fat_get_error(err));
 	small_printf("%u dirs, %u files, %u bytes\n", dirs, files, (unsigned)bytes);
+}
+
+/* Whole file into a malloc'ed buffer, name relative to /sd. NULL: error
+ * (message printed). Caller frees. */
+void *fs_read_file(const char *name, size_t *length)
+{
+	char path[128];
+	File file;
+	int err, n = 0;
+
+	if (fs_mount())
+		return NULL;
+
+	make_path(path, sizeof(path), name);
+	err = fat_file_open(&file, path, FAT_READ);
+	if (err) {
+		small_printf("%s: %s\n", path,
+		             (err == FAT_ERR_EOF || err == FAT_ERR_DENIED) ? "no such file" : fat_get_error(err));
+		return NULL;
+	}
+
+	char *buf = malloc(file.size ? file.size : 1);
+	if (!buf) {
+		small_printf("%s: out of memory (%u bytes)\n", path, (unsigned)file.size);
+		fat_file_close(&file);
+		return NULL;
+	}
+	err = fat_file_read(&file, buf, (int)file.size, &n);
+	fat_file_close(&file);
+	if (err || (uint32_t)n != file.size) {
+		small_printf("%s: read error (%s)\n", path, fat_get_error(err));
+		free(buf);
+		return NULL;
+	}
+	*length = (size_t)n;
+	return buf;
 }
 
 /* "cat file": print a text file, 128 bytes at a time */

@@ -265,7 +265,7 @@ submodules:
 # make sd           image/<board>_sd_image.img: bootloader + application only
 #                   (< 64 MB, no MBR)
 # make sd-fat       image/<board>_sd_image_fat.img: MBR + bootloader +
-#                   application + a FAT32 file system with /hello.txt
+#                   application + a FAT32 file system with /hello.txt and /VideoShip.obj
 #                   (needs mkfs.fat: dosfstools, sfdisk, mcopy: mtools)
 # make sd-burn      _sd_image.img, sectors 1 .. 64 MB: bootloader + application;
 #                   the card's MBR (sector 0) and FAT32 partition are not touched
@@ -289,7 +289,7 @@ sd: $(SD_IMAGE)
 # 65525+ clusters: 64 MB gives ~129000), 131072 hidden sectors = the
 # partition start. sfdisk: start 131072 (64 MB), 131072 sectors (64 MB),
 # type c = FAT32 LBA. Small partition: sd-fat-burn writes only 128 MB.
-# Test file for "ls": /hello.txt (mcopy: mtools)
+# Test file for "ls": /hello.txt, model for "render": /VideoShip.obj (mcopy: mtools)
 # Own file image/<board>_sd_image_fat.img: starts as a copy of the sd image
 sd-fat: $(SD_IMAGE)
 	@echo SD FAT32 64 MB at 64 MB: $(SD_FAT_IMAGE)
@@ -298,6 +298,7 @@ sd-fat: $(SD_IMAGE)
 	$(CMD_PREFIX)mkfs.fat -F 32 -s 1 -h 131072 -n AWH_SD -C $(SD_FAT_TMP) 65536 > /dev/null
 	$(CMD_PREFIX)echo "Hello from the Allwinner D1 HAL SD card" > $(BUILD_DIR)/hello.txt
 	$(CMD_PREFIX)mcopy -i $(SD_FAT_TMP) $(BUILD_DIR)/hello.txt ::/hello.txt
+	$(CMD_PREFIX)mcopy -i $(SD_FAT_TMP) $(SRC_DIR)/external/render/models/VideoShip.obj ::/VideoShip.obj
 	$(CMD_PREFIX)dd if=$(SD_FAT_TMP) of=$(SD_FAT_IMAGE) bs=1M seek=64 conv=notrunc
 	$(CMD_PREFIX)printf 'label: dos\nstart=131072, size=131072, type=c\n' | sfdisk -q $(SD_FAT_IMAGE)
 

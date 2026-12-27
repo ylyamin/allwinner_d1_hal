@@ -22,6 +22,9 @@
 #ifdef CONFIG_USE_SCHEDULER
 #include <scheduler.h>
 #endif
+#ifdef CONFIG_USE_RENDER
+#include <render_task.h>
+#endif
 
 void cmd_help(void);
 extern void logo(void);
@@ -34,6 +37,9 @@ commands_t commands[] = {
     {.cmd = "version",  .hlp = "show version",  .func = logo,           },
 #ifdef CONFIG_USE_DOOM
     {.cmd = "doom",     .hlp = "doom game",     .func = doom_run,       },
+#endif
+#ifdef CONFIG_USE_RENDER
+    {.cmd = "render",   .hlp = "3D renderer, any key quits", .func = render_task_run, },
 #endif
     {.cmd = "fan",      .hlp = "fan on/off",    .func = cmd_fan,        },
     {.cmd = "reset",    .hlp = "system reset",  .func = cmd_reset,      },

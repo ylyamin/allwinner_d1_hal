@@ -262,10 +262,11 @@ int doom_start(void)
         if (!doom_heap_ok())
             return 0;
         doom_setup();
-        display_set_framebuffer(NULL, NULL, doom_framebuffer);
         doom_inited = 1;
     }
 
+    /* every start: the layer is shared, "render" may have used it meanwhile */
+    display_set_framebuffer(NULL, NULL, doom_framebuffer);
     doom_running = 1;
     de_pipe(1,1);
     last_tic = I_GetTime();
