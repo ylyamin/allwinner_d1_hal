@@ -25,6 +25,9 @@
 #ifdef CONFIG_USE_RENDER
 #include <render_task.h>
 #endif
+#ifdef CONFIG_USE_XV6
+#include <xv6_task.h>
+#endif
 
 void cmd_help(void);
 extern void logo(void);
@@ -40,6 +43,9 @@ commands_t commands[] = {
 #endif
 #ifdef CONFIG_USE_RENDER
     {.cmd = "render",   .hlp = "3D renderer, any key quits", .func = render_task_run, },
+#endif
+#ifdef CONFIG_USE_XV6
+    {.cmd = "xv6",      .hlp = "start xv6 (no way back, reset)", .func = xv6_run, },
 #endif
     {.cmd = "fan",      .hlp = "fan on/off",    .func = cmd_fan,        },
     {.cmd = "reset",    .hlp = "system reset",  .func = cmd_reset,      },
