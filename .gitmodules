@@ -10,3 +10,7 @@
 	path = src/external/fat32
 	url = https://github.com/ylyamin/fat32
 	branch = master
+[submodule "src/external/render"]
+	path = src/external/render
+	url = https://github.com/ylyamin/render
+	branch = main
